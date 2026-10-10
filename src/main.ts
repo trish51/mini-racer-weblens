@@ -6,6 +6,7 @@ import { TRACKS, DEFAULT_TUNING, KPH_SCALE, TrackDef } from "./tracks";
 import { Renderer, TrackArt, Camera, CarPose } from "./render";
 import * as snap from "./snap";
 import * as sfx from "./audio";
+import { Gauge } from "./gauge";
 
 // ---------- setup ----------
 
@@ -138,7 +139,18 @@ function renderMenu(): void {
   const total = championshipTotal();
   const missing = TRACKS.filter((x) => !progress.pbs[x.id]).length;
   $("champText").textContent = total !== null ? fmt(total) + "s" : `Set a time on ${missing} more track${missing > 1 ? "s" : ""}`;
-  show("menuBoardBtn", snap.has("leaderboards") && progress.champBest > 0);
+  updateBoardButton("menuBoardBtn");
+}
+
+/** Leaderboard = championship total, so it stays locked until all tracks have a time. */
+function updateBoardButton(id: string): void {
+  const btn = $<HTMLButtonElement>(id);
+  show(id, snap.has("leaderboards"));
+  const done = TRACKS.filter((x) => progress.pbs[x.id]).length;
+  const open = done === TRACKS.length;
+  btn.classList.toggle("locked", !open);
+  btn.disabled = !open;
+  btn.textContent = open ? "LEADERBOARD" : `🔒 LEADERBOARD ${done}/${TRACKS.length}`;
 }
 
 function goMenu(): void {
@@ -209,14 +221,18 @@ function finishRace(): void {
     row("CHAMPIONSHIP", fmt(total) + "s" + (improved && progress.champBest ? "  NEW!" : ""), improved ? "good" : "");
     if (improved) {
       progress.champBest = total;
-      void snap.submitChampionship(total).then(() => show("boardBtn", snap.has("leaderboards")));
+      void snap.submitChampionship(total);
     }
   } else {
     const missing = TRACKS.filter((x) => !progress.pbs[x.id]).map((x) => x.name);
     row("CHAMPIONSHIP", "Need: " + missing.join(", "));
   }
   $("resultRows").innerHTML = rows.join("");
-  show("boardBtn", snap.has("leaderboards") && progress.champBest > 0);
+  updateBoardButton("boardBtn");
+  // NEXT TRACK is the main action when the next track is open; otherwise RETRY is
+  const hasNext = trackIdx + 1 < TRACKS.length && unlocked(trackIdx + 1);
+  show("nextBtn", hasNext);
+  $("retryBtn").classList.toggle("primary", !hasNext);
   saveProgress();
   setScreen("results");
 }
@@ -318,18 +334,12 @@ function ghostDelta(): number | null {
 
 // ---------- HUD ----------
 
-const bars = $("speedBars");
-bars.innerHTML = "<i></i>".repeat(10);
-const barEls = Array.from(bars.children) as HTMLElement[];
+const gauge = new Gauge($<HTMLCanvasElement>("gauge"));
 let hudThrottle = 0;
 
 function updateHud(): void {
-  $("lapText").textContent = `${Math.min(laps.lapsDone + 1, def.laps)}/${def.laps}`;
   $("timeText").textContent = fmt(raceTime * 1000);
-  const kph = Math.round(car.speed * KPH_SCALE);
-  $("speedText").textContent = String(kph);
-  const lit = Math.round((car.speed / DEFAULT_TUNING.maxSpeed) * 10);
-  barEls.forEach((b, i) => b.classList.toggle("on", i < lit));
+  gauge.draw(car.speed * KPH_SCALE);
   const target = $("targetText");
   const d = state === "racing" ? ghostDelta() : null;
   const pb = progress.pbs[def.id];
@@ -448,7 +458,11 @@ tap("resumeBtn", resume);
 tap("restartBtn", startRace);
 tap("quitBtn", goMenu);
 tap("retryBtn", startRace);
-tap("tracksBtn", goMenu);
+tap("nextBtn", () => {
+  selectTrack(trackIdx + 1);
+  startRace();
+});
+tap("homeBtn", goMenu);
 tap("boardBtn", () => void snap.showLeaderboard());
 tap("menuBoardBtn", () => void snap.showLeaderboard());
 tap("muteBtn", () => {

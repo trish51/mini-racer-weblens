@@ -85,8 +85,8 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 #hud .hud-top, #hud .speedo { pointer-events: none; }
 #pauseBtn { pointer-events: auto; }
 .hud-top { display: flex; align-items: flex-start; gap: 12px; }
-.lap { font-size: 28px; font-weight: 900; flex: 1; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }
-.times { text-align: right; min-width: 120px; }
+
+.times { flex: 1; text-align: left; }
 .time { font-size: 32px; font-weight: 900; font-variant-numeric: tabular-nums; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }
 .target { font-size: 14px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px rgba(0,0,0,0.8); }
 .target.ahead { color: #5ee08a; } .target.behind { color: #ff7a7a; }
@@ -96,14 +96,12 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .dots i.on { background: var(--accent); box-shadow: 0 0 16px var(--accent); }
 .go { font-size: 64px; font-weight: 900; font-style: italic; color: #5ee08a; text-shadow: 0 4px 12px rgba(0,0,0,0.5); }
 .hint { text-align: center; font-weight: 800; font-size: 15px; letter-spacing: 1px; background: rgba(0,0,0,0.45); padding: 10px 16px; border-radius: 14px; line-height: 1.5; }
-.speedo {
-  margin-top: auto; align-self: center; display: flex; align-items: center; gap: 10px;
-  background: rgba(10, 13, 25, 0.8); padding: 8px 16px; border-radius: 16px; font-size: 11px; font-weight: 800; color: var(--muted);
-}
-.speedo b { font-size: 18px; color: var(--gold); font-variant-numeric: tabular-nums; }
-.bars { display: flex; gap: 2px; }
-.bars i { width: 5px; height: 14px; border-radius: 1px; background: rgba(255,255,255,0.12); }
-.bars i.on { background: var(--gold); }
+.speedo { margin-top: auto; align-self: center; }
+#gauge { width: 168px; height: 124px; display: block; }
+.btn-row { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.btn-row .btn { margin-top: 0; flex: 1; }
+.icon-btn.big { width: 56px; height: 56px; border-radius: 28px; flex: none; display: grid; place-items: center; }
+.btn.board.locked { background: transparent; border: 2px dashed rgba(255,255,255,0.18); color: var(--muted); font-size: 14px; }
 
 /* panels */
 .panel { width: 100%; max-width: 380px; background: var(--panel); border-radius: 24px; padding: 24px 20px 16px; text-align: center; }

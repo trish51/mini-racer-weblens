@@ -33,18 +33,17 @@
         <button id="nextTrack" class="arrow" aria-label="Next track">›</button>
       </div>
       <button id="startBtn" class="btn primary">RACE</button>
-      <button id="menuBoardBtn" class="btn ghost hidden">LEADERBOARD</button>
+      <button id="menuBoardBtn" class="btn board">LEADERBOARD</button>
     </section>
 
     <!-- HUD -->
     <section id="hud" class="screen hidden">
       <div class="hud-top">
-        <div id="lapText" class="lap">1/1</div>
-        <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
         <div class="times">
           <div id="timeText" class="time">0.000</div>
           <div id="targetText" class="target"></div>
         </div>
+        <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
       </div>
       <div id="countdown" class="countdown hidden">
         <div class="dots"><i></i><i></i><i></i></div>
@@ -52,8 +51,7 @@
         <div id="hint" class="hint">HOLD LEFT ◀ ▶ HOLD RIGHT<br />to steer — the car drives itself</div>
       </div>
       <div class="speedo">
-        <div class="bars" id="speedBars"></div>
-        <div><b id="speedText">0</b> KPH</div>
+        <canvas id="gauge" aria-label="Speedometer"></canvas>
       </div>
     </section>
 
@@ -73,9 +71,14 @@
         <div id="resultTitle" class="result-title">GOLD!</div>
         <div id="resultTime" class="result-time">9.042s</div>
         <div id="resultRows" class="rows"></div>
-        <button id="retryBtn" class="btn primary">RETRY</button>
-        <button id="boardBtn" class="btn hidden">LEADERBOARD</button>
-        <button id="tracksBtn" class="btn ghost">TRACKS</button>
+        <button id="nextBtn" class="btn primary">NEXT TRACK ›</button>
+        <button id="retryBtn" class="btn">RETRY</button>
+        <div class="btn-row">
+          <button id="homeBtn" class="icon-btn big" aria-label="All tracks">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>
+          </button>
+          <button id="boardBtn" class="btn board">LEADERBOARD</button>
+        </div>
       </div>
     </section>
 
