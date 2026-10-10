@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>Pocket GP</title>
+  </head>
+  <body>
+    <canvas id="game"></canvas>
+
+    <!-- MENU -->
+    <section id="menu" class="screen">
+      <header class="top">
+        <div class="brand">POCKET<span>GP</span></div>
+        <button id="muteBtn" class="icon-btn" aria-label="Toggle sound">♪</button>
+      </header>
+      <div class="champ">
+        <img id="menuFace" class="face hidden" alt="" />
+        <div>
+          <div class="label">CHAMPIONSHIP</div>
+          <div id="champText" class="champ-val">--</div>
+        </div>
+      </div>
+      <div class="spacer"></div>
+      <div class="track-card">
+        <button id="prevTrack" class="arrow" aria-label="Previous track">‹</button>
+        <div class="track-info">
+          <div id="trackIndex" class="label">TRACK 1 / 3</div>
+          <div id="trackName" class="track-name">Speedway</div>
+          <div id="trackPB" class="pb">PB --</div>
+          <div id="trackMedals" class="medals"></div>
+        </div>
+        <button id="nextTrack" class="arrow" aria-label="Next track">›</button>
+      </div>
+      <button id="startBtn" class="btn primary">RACE</button>
+      <button id="menuBoardBtn" class="btn ghost hidden">LEADERBOARD</button>
+    </section>
+
+    <!-- HUD -->
+    <section id="hud" class="screen hidden">
+      <div class="hud-top">
+        <div id="lapText" class="lap">1/1</div>
+        <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
+        <div class="times">
+          <div id="timeText" class="time">0.000</div>
+          <div id="targetText" class="target"></div>
+        </div>
+      </div>
+      <div id="countdown" class="countdown hidden">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <div id="goText" class="go hidden">GO!</div>
+        <div id="hint" class="hint">HOLD LEFT ◀ ▶ HOLD RIGHT<br />to steer — the car drives itself</div>
+      </div>
+      <div class="speedo">
+        <div class="bars" id="speedBars"></div>
+        <div><b id="speedText">0</b> KPH</div>
+      </div>
+    </section>
+
+    <!-- PAUSE -->
+    <section id="pause" class="screen dim hidden">
+      <div class="panel">
+        <div class="result-title">PAUSED</div>
+        <button id="resumeBtn" class="btn primary">RESUME</button>
+        <button id="restartBtn" class="btn">RESTART</button>
+        <button id="quitBtn" class="btn ghost">TRACKS</button>
+      </div>
+    </section>
+
+    <!-- RESULTS -->
+    <section id="results" class="screen dim hidden">
+      <div class="panel">
+        <div id="resultTitle" class="result-title">GOLD!</div>
+        <div id="resultTime" class="result-time">9.042s</div>
+        <div id="resultRows" class="rows"></div>
+        <button id="retryBtn" class="btn primary">RETRY</button>
+        <button id="boardBtn" class="btn hidden">LEADERBOARD</button>
+        <button id="tracksBtn" class="btn ghost">TRACKS</button>
+      </div>
+    </section>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>
