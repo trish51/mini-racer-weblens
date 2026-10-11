@@ -213,6 +213,10 @@ def repaint(rgb, accent_hue):
 
 
 skins = (("magenta", repaint(car_rgb, 342)), ("cyan", repaint(car_rgb, 186)))
+# full-resolution copies for marketing art (Lens icon etc.)
+os.makedirs(os.path.join(ROOT, "art", "generated"), exist_ok=True)
+for _name, _rgb in skins:
+    Image.fromarray(np.dstack([_rgb, car_a]).astype(np.uint8), "RGBA").save(os.path.join(ROOT, "art", "generated", f"car_{_name}_full.png"))
 
 car_px_len = CAR_UNITS * PX_PER_UNIT
 cell = int(math.ceil(car_px_len * 1.12)) + 2

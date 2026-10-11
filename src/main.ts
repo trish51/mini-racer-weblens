@@ -21,7 +21,9 @@ const DUST: Record<string, string> = { raceway: "#c8d8ff", neon: "#ffd319", cany
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const params = new URLSearchParams(location.search);
 if (params.get("inset")) document.documentElement.style.setProperty("--dev-inset", params.get("inset") + "px");
-const autopilot = params.has("autopilot"); // dev: drives the car (testing + preview video)
+const autopilot = params.has("autopilot") || params.has("preview"); // dev: drives the car (testing + preview video)
+// dev: ?preview = recording the Snap preview video (short countdown so menu -> racing fits in 5 s)
+const COUNTDOWN = params.has("preview") ? 1.2 : 3;
 
 const renderer = new Renderer($<HTMLCanvasElement>("game"));
 const gauge = new Gauge($<HTMLCanvasElement>("gauge"));
@@ -301,7 +303,7 @@ function startRace(): void {
     car = { x: path.pts[i0].x, y: path.pts[i0].y, heading: path.tangentAngle(i0), speed: 0, trackIdx: i0 };
     laps.reset(i0, path.n);
     raceTime = 0;
-    countdown = 3;
+    countdown = COUNTDOWN;
     goTimer = 0;
     accumulator = 0;
     recording = [];
@@ -520,11 +522,12 @@ function frame(now: number): void {
   last = now;
 
   if (state === "countdown") {
-    const before = Math.ceil(countdown);
+    const step = COUNTDOWN / 3; // three lights, evenly spaced
+    const before = Math.ceil(countdown / step);
     countdown -= dt;
-    const lit = 3 - Math.max(0, Math.ceil(countdown));
+    const lit = 3 - Math.max(0, Math.ceil(countdown / step));
     document.querySelectorAll(".dots i").forEach((d, i) => d.classList.toggle("on", i < lit + 1 && countdown > 0));
-    if (Math.ceil(countdown) !== before && countdown > 0) sfx.beep(440);
+    if (Math.ceil(countdown / step) !== before && countdown > 0) sfx.beep(440);
     if (countdown <= 0) {
       state = "racing";
       goTimer = 0.8;
