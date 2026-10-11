@@ -29,6 +29,7 @@ export interface CarTuning {
   turnSpeedFactor: number; // speed multiplier while steering
   edgeSpeedFactor: number; // speed multiplier on the rough edge band
   wallSpeedFactor: number; // speed cap (fraction of max) when scraping the wall
+  carRadius: number; // half the car's width: the wall stops the car's SIDE at the barrier, not its centre
 }
 
 export interface StepResult {
@@ -177,7 +178,7 @@ export function stepCar(
   car.y += Math.sin(car.heading) * car.speed * dt;
 
   const c2 = path.closest(car.x, car.y, c.index, 30);
-  const limit = roadHalf + edgeWidth;
+  const limit = roadHalf + edgeWidth - tune.carRadius;
   let hitWall = false;
   if (c2.dist > limit) {
     car.x = c2.px + c2.ox * limit;

@@ -62,8 +62,8 @@ export const TRACKS: TrackDef[] = [
       { x: 370, y: -135 }, { x: 265, y: -45 }, { x: 220, y: 75 }, { x: 295, y: 190 }, { x: 220, y: 305 },
       { x: 20, y: 305 }, { x: -105, y: 265 },
     ],
-    roadHalf: 36,
-    edge: 10,
+    roadHalf: 38,
+    edge: 12,
     laps: 1,
     medals: { gold: 11650, silver: 12650, bronze: 14700 },
     theme: { style: "canyon", accent: "#ff8a3d", void: "#1f0b33", edgeA: "#6e1f4f", edgeB: "#f2884a" },
@@ -78,6 +78,7 @@ export const DEFAULT_TUNING = {
   turnSpeedFactor: 0.88,
   edgeSpeedFactor: 0.35,
   wallSpeedFactor: 0.2,
+  carRadius: 8,
 };
 
 export const KPH_SCALE = 0.8;

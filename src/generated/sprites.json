@@ -135,9 +135,9 @@
   },
   "canyon_road": {
    "kind": "tile",
-   "units": 110,
-   "w": 132,
-   "h": 132
+   "units": 90,
+   "w": 108,
+   "h": 108
   },
   "canyon_cliff": {
    "kind": "strip",
@@ -197,12 +197,12 @@
  "car": {
   "frames": 64,
   "cols": 8,
-  "cell": 46,
-  "units": 32,
-  "widthUnits": 11.8,
+  "cell": 51,
+  "units": 36,
+  "widthUnits": 18.5,
   "cockpit": [
-   0.52,
-   0.17
+   -0.95,
+   -0.81
   ]
  }
 }

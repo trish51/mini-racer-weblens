@@ -222,9 +222,9 @@ export class TrackArt {
     const w = (info.uw ?? info.units) * scale, h = (info.uh ?? info.units) * scale;
     shadows[name] ??= tinted(img, "#05000f", 1);
     c.save();
-    c.translate(x + 3, y + 4); // drop shadow, light from the top-left
+    c.translate(x + 2, y + 3); // drop shadow, light from the top-left
     c.rotate(rot);
-    c.globalAlpha = 0.4;
+    c.globalAlpha = 0.28;
     c.drawImage(shadows[name], -w / 2, -h / 2, w, h);
     c.restore();
     c.save();
@@ -302,25 +302,23 @@ export class TrackArt {
 
   private paintNightGP(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
     const t = this.def.theme;
-    // pine forest (procedural, moonlit) far from the track
-    for (let i = 0; i < 520; i++) {
-      const x = this.minX + r() * this.w, y = this.minY + r() * this.h;
-      const d = this.path.closest(x, y, -1, 0).dist;
-      if (d < R + E + 120) continue;
-      const s = 6 + r() * 7;
-      c.fillStyle = "rgba(0,0,10,0.35)";
-      c.beginPath(); c.arc(x + 3, y + 4, s, 0, Math.PI * 2); c.fill();
-      c.fillStyle = r() < 0.5 ? "#0f2a33" : "#123341";
-      c.beginPath(); c.moveTo(x, y - s * 1.2); c.lineTo(x + s, y + s * 0.8); c.lineTo(x - s, y + s * 0.8); c.closePath(); c.fill();
-      c.fillStyle = "#1d4a55";
-      c.beginPath(); c.moveTo(x, y - s * 1.2); c.lineTo(x + s * 0.45, y); c.lineTo(x - s * 0.2, y); c.closePath(); c.fill();
+    const { path } = this;
+    // moonlit forest: clumps of round top-down trees, well away from the track
+    for (let k = 0; k < 90; k++) {
+      const cx = this.minX + r() * this.w, cy = this.minY + r() * this.h;
+      if (this.path.closest(cx, cy, -1, 0).dist < R + E + 110) continue;
+      const n = 3 + Math.floor(r() * 5);
+      for (let i = 0; i < n; i++) {
+        const x = cx + (r() - 0.5) * 40, y = cy + (r() - 0.5) * 40;
+        if (this.path.closest(x, y, -1, 0).dist < R + E + 90) continue;
+        tree(c, x, y, 8 + r() * 7);
+      }
     }
     // grandstands + garages on the start straight, facing the track
     this.lineProps(c, "raceway_garage", 38, R + E + 26, [this.outward], 0.02, 0.12);
     this.lineProps(c, "raceway_stand_big", 140, R + E + 30, [-this.outward], 0.0, 0.1);
     this.lineProps(c, "raceway_stand", 400, R + E + 30, [this.outward, -this.outward], 0.3, 0.9);
     // tyre walls on the outside of corners
-    const { path } = this;
     for (let i = 0; i < path.n; i += 4) {
       const Rc = this.curv[i];
       if (Math.abs(Rc) > 160 || r() < 0.55) continue;
@@ -329,20 +327,19 @@ export class TrackArt {
       const off = R + E + 14;
       const x = p.x + n.x * off * side, y = p.y + n.y * off * side;
       if (!this.free(x, y, 10, R + E + 4)) continue;
-      const rot = Math.atan2(path.nrm[i].y, path.nrm[i].x) + Math.PI / 2;
-      this.drawSprite(c, "raceway_tyres_wall", x, y, rot);
+      this.drawSprite(c, "raceway_tyres_wall", x, y, Math.atan2(n.y, n.x) + Math.PI / 2);
       this.placed.push({ x, y, r: 12 });
     }
     this.scatter(c, r, ["raceway_tyres", "raceway_tyres_ring"], 22, R + E + 10, 40);
 
     // run-off shadow, kerbs, asphalt, edge lines
-    this.strokePath(c, (R + E) * 2 + 16, "rgba(4,2,16,0.45)");
+    this.strokePath(c, (R + E) * 2 + 14, "rgba(4,2,16,0.4)");
     this.strokePath(c, (R + E) * 2, t.edgeB);
     for (const side of [1, -1]) this.band(c, R, R + E, side, (i) => (Math.floor(i / 3) % 2 ? t.edgeA : null));
-    this.strokePath(c, R * 2, this.pattern(c, "raceway_road"));
+    this.strokePath(c, R * 2, this.noise(c, "gp_asphalt", [27, 27, 48], 10, 3));
     for (const side of [1, -1]) {
       this.trace(c, R - 4, side);
-      c.strokeStyle = "rgba(220,225,255,0.55)";
+      c.strokeStyle = "rgba(220,225,255,0.5)";
       c.lineWidth = 1.6;
       c.stroke();
     }
@@ -355,7 +352,7 @@ export class TrackArt {
       const p = path.pts[i], n = path.nrm[i];
       const x = p.x + n.x * (R + E + 22) * side, y = p.y + n.y * (R + E + 22) * side;
       const g = c.createRadialGradient(x, y, 0, x, y, 120);
-      g.addColorStop(0, "rgba(150,190,255,0.22)");
+      g.addColorStop(0, "rgba(150,190,255,0.2)");
       g.addColorStop(1, "rgba(150,190,255,0)");
       c.fillStyle = g;
       c.beginPath(); c.arc(x, y, 120, 0, Math.PI * 2); c.fill();
@@ -370,79 +367,123 @@ export class TrackArt {
     }
   }
 
+  /** Neon City: an elevated highway over a dense night city of rooftops. */
   private paintNeon(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
-    // darken the city a little so the road reads first
-    c.fillStyle = "rgba(8,3,24,0.35)";
+    const t = this.def.theme;
+    const { path } = this;
+    const sky = c.createLinearGradient(0, this.minY, 0, this.minY + this.h);
+    sky.addColorStop(0, "#170b3a");
+    sky.addColorStop(1, "#0a0422");
+    c.fillStyle = sky;
     c.fillRect(this.minX, this.minY, this.w, this.h);
-    this.scatter(c, r, ["neon_building"], 14, R + E + 70, 180);
-    this.scatter(c, r, ["neon_billboard", "neon_tower", "neon_ac"], 26, R + E + 26, 90);
-    this.scatter(c, r, ["neon_holo"], 14, R + E + 12, 40);
-    // road: the barrier strip (rails + lanes) mapped along the path, one half per side
-    this.strokePath(c, (R + E) * 2 + 14, "rgba(2,0,10,0.6)");
-    const img = IMG["neon_barrier"];
-    const half = R + E;
-    if (img) {
-      const repeat = ((half * 2) * img.width) / img.height;
-      // top half of the strip -> left side, bottom half -> right side (flipped so rails sit outside)
-      this.stripHalf(c, img, half, repeat);
-    } else {
-      this.strokePath(c, half * 2, "#111");
+
+    // city blocks separated by dark streets with faint lane markings
+    const B = 90, ST = 16;
+    const x0 = Math.floor(this.minX / B) * B, y0 = Math.floor(this.minY / B) * B;
+    c.strokeStyle = "rgba(255,42,109,0.18)";
+    c.lineWidth = 1;
+    c.setLineDash([6, 8]);
+    for (let x = x0; x < this.minX + this.w; x += B) {
+      c.beginPath(); c.moveTo(x + B - ST / 2, this.minY); c.lineTo(x + B - ST / 2, this.minY + this.h); c.stroke();
     }
-    this.lineProps(c, "neon_lamp", 170, R + E + 2, [1, -1]);
-  }
-
-  /** Maps the full-width road strip: its centre line on the path, rails on both edges. */
-  private stripHalf(c: CanvasRenderingContext2D, img: HTMLImageElement, half: number, repeat: number): void {
-    // draw two half strips: from the centre outward on each side
-    const ih = img.height;
-    const top = document.createElement("canvas");
-    top.width = img.width; top.height = Math.floor(ih / 2);
-    top.getContext("2d")!.drawImage(img, 0, 0, img.width, top.height, 0, 0, img.width, top.height);
-    const bot = document.createElement("canvas");
-    bot.width = img.width; bot.height = Math.ceil(ih / 2);
-    bot.getContext("2d")!.drawImage(img, 0, Math.floor(ih / 2), img.width, bot.height, 0, 0, img.width, bot.height);
-    // side +1: bottom half, top edge at the centre; side -1: top half flipped so its top rail is outside
-    this.stripBand(c, bot, 0, half, 1, false, repeat, 2);
-    this.stripBand(c, top, 0, half, -1, true, repeat, 2);
-  }
-
-  private paintCanyon(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
-    const W = 26;
-    // props on the plateau first (ravines and road paint over anything too close)
-    this.scatter(c, r, ["canyon_rocks", "canyon_boulder"], 26, R + E + W * 2 + 6, 120, true);
-    this.scatter(c, r, ["canyon_cactus", "canyon_prickly", "canyon_tumbleweed"], 40, R + E + W * 2 + 6, 140);
-    const cliff = IMG["canyon_cliff"];
-    if (cliff) {
-      const repeat = (W * cliff.width) / cliff.height;
-      for (const side of [1, -1]) {
-        this.stripBand(c, cliff, R + E, R + E + W, side, false, repeat); // rim -> drop -> dark
-        this.stripBand(c, cliff, R + E + W, R + E + W * 2, side, true, repeat); // dark -> far wall -> plateau
+    for (let y = y0; y < this.minY + this.h; y += B) {
+      c.beginPath(); c.moveTo(this.minX, y + B - ST / 2); c.lineTo(this.minX + this.w, y + B - ST / 2); c.stroke();
+    }
+    c.setLineDash([]);
+    for (let bx = x0; bx < this.minX + this.w; bx += B) {
+      for (let by = y0; by < this.minY + this.h; by += B) {
+        const w = B - ST, h = B - ST;
+        c.fillStyle = "#120a2c"; // sidewalk / block base
+        c.fillRect(bx, by, w, h);
+        // split the block into 1-4 buildings
+        const splits = r() < 0.35 ? [[0, 0, w, h]] : r() < 0.5 ? [[0, 0, w / 2 - 2, h], [w / 2 + 2, 0, w / 2 - 2, h]]
+          : [[0, 0, w / 2 - 2, h / 2 - 2], [w / 2 + 2, 0, w / 2 - 2, h / 2 - 2], [0, h / 2 + 2, w / 2 - 2, h / 2 - 2], [w / 2 + 2, h / 2 + 2, w / 2 - 2, h / 2 - 2]];
+        for (const [sx, sy, sw, sh] of splits) building(c, bx + sx + 2, by + sy + 2, sw - 4, sh - 4, r);
       }
     }
-    // rocky rim (slow zone) + dirt road + wall shadows
-    const t = this.def.theme;
-    this.strokePath(c, (R + E) * 2 + 4, "#2a0f2e");
-    this.strokePath(c, (R + E) * 2, t.edgeA);
-    for (const side of [1, -1]) this.band(c, R, R + E, side, (i) => ((i * 7 + side * 3) % 5 < 2 ? "#8a3348" : null));
-    this.strokePath(c, R * 2, this.pattern(c, "canyon_road"));
-    for (const side of [1, -1]) {
-      this.trace(c, R - 4, side);
-      c.strokeStyle = "rgba(60,12,50,0.35)";
-      c.lineWidth = 8;
+    // a few hero props on rooftops away from the road
+    this.scatter(c, r, ["neon_building", "neon_tower", "neon_billboard"], 16, R + E + 40, 260);
+    this.scatter(c, r, ["neon_holo", "neon_ac"], 18, R + E + 30, 200);
+
+    // the highway: soft shadow on the city below, support pillars, deck
+    for (const [w, a] of [[(R + E) * 2 + 26, 0.18], [(R + E) * 2 + 12, 0.25], [(R + E) * 2, 0.3]] as const) {
+      c.save();
+      c.translate(18, 24);
+      this.strokePath(c, w, `rgba(0,0,8,${a})`);
+      c.restore();
+    }
+    const step = Math.round(150 / (path.length / path.n));
+    for (let i = 0; i < path.n; i += step) {
+      const p = path.pts[i];
+      c.fillStyle = "#07031a";
+      c.fillRect(p.x + 4, p.y + 6, 12, 14);
+      c.fillStyle = "rgba(5,217,232,0.6)";
+      c.fillRect(p.x + 8, p.y + 16, 4, 2);
+    }
+    this.strokePath(c, (R + E) * 2 + 8, "#05030c"); // deck lip
+    this.strokePath(c, (R + E) * 2, this.noise(c, "neon_asphalt", [24, 19, 40], 9, 7));
+    // wet reflections of the rails
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    for (const [side, col] of [[1, "5,217,232"], [-1, "255,42,109"]] as const) {
+      this.trace(c, R + E - 10, side);
+      c.strokeStyle = `rgba(${col},0.08)`;
+      c.lineWidth = 16;
       c.stroke();
     }
-    // fences on the outside of the bigger corners
-    const { path } = this;
-    for (let i = 0; i < path.n; i += 11) {
-      const Rc = this.curv[i];
-      if (Math.abs(Rc) > 260) continue;
-      const side = -Math.sign(Rc);
-      const p = path.pts[i], n = path.nrm[i];
-      const off = R + E - 3;
-      const x = p.x + n.x * off * side, y = p.y + n.y * off * side;
-      const rot = Math.atan2(path.nrm[i].y, path.nrm[i].x) + Math.PI / 2;
-      this.drawSprite(c, "canyon_fence", x, y, rot, 0.6);
+    c.restore();
+    // lane dashes
+    this.trace(c);
+    c.setLineDash([12, 16]);
+    c.strokeStyle = "rgba(240,236,255,0.45)";
+    c.lineWidth = 1.8;
+    c.stroke();
+    c.setLineDash([]);
+    // neon barrier rails: glow + bright core + posts
+    for (const [side, col] of [[1, t.edgeA], [-1, t.edgeB]] as const) {
+      this.trace(c, R + E - 1, side);
+      c.strokeStyle = col + "40";
+      c.lineWidth = 9;
+      c.stroke();
+      c.strokeStyle = col;
+      c.lineWidth = 2.6;
+      c.stroke();
+      this.trace(c, R + E - 1, side);
+      c.setLineDash([2, 16]);
+      c.strokeStyle = "#f4f0ff";
+      c.lineWidth = 3.4;
+      c.stroke();
+      c.setLineDash([]);
     }
+  }
+
+  /** Sunset Canyon: a sand road on a mesa, gravel rim, then cliffs dropping into a purple chasm. */
+  private paintCanyon(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
+    const W = 24;
+    this.scatter(c, r, ["canyon_rocks", "canyon_boulder"], 26, R + E + W * 2 + 8, 120, true);
+    this.scatter(c, r, ["canyon_cactus", "canyon_prickly", "canyon_tumbleweed"], 40, R + E + W * 2 + 8, 140);
+    // each layer is stroked along the whole path before the next, so nearby sections merge cleanly
+    this.strokePath(c, (R + E + W * 2) * 2 + 6, "#f39a64"); // sunlit far rim
+    this.strokePath(c, (R + E + W * 2) * 2, this.noise(c, "cliff_far", [150, 52, 64], 16, 11)); // far cliff face
+    this.strokePath(c, (R + E + W * 1.3) * 2, this.noise(c, "chasm", [38, 10, 48], 8, 13)); // chasm floor
+    this.strokePath(c, (R + E + W * 0.5) * 2, this.noise(c, "cliff_near", [96, 28, 56], 14, 17)); // near face (in shade)
+    this.strokePath(c, (R + E) * 2 + 3, "#f0a070"); // mesa lip catching the light
+    this.strokePath(c, (R + E) * 2, this.noise(c, "gravel", [150, 74, 52], 22, 19, true)); // gravel rim (slow zone)
+    this.strokePath(c, R * 2, this.pattern(c, "canyon_road")); // packed sand road
+    for (const side of [1, -1]) {
+      this.trace(c, R, side);
+      c.strokeStyle = "rgba(110,44,40,0.45)";
+      c.lineWidth = 1.4;
+      c.stroke();
+    }
+  }
+
+  /** Seamless value-noise tile at screen pixel density, cached per name. */
+  private noise(c: CanvasRenderingContext2D, name: string, base: [number, number, number], amp: number, seed: number, pebbles = false): CanvasPattern {
+    const tile = (noiseTiles[name] ??= makeNoiseTile(96, base, amp, seed, pebbles));
+    const p = c.createPattern(tile, "repeat")!;
+    p.setTransform(new DOMMatrix().scale(1 / S));
+    return p;
   }
 
   private startLine(c: CanvasRenderingContext2D): void {
@@ -465,6 +506,103 @@ export class TrackArt {
         c.fill();
       }
     }
+  }
+}
+
+
+// ---------------------------------------------------------------- procedural details
+
+const noiseTiles: Record<string, HTMLCanvasElement> = {};
+
+/** Seamless tile: smooth value noise + fine grain (+ optional pebbles), wraps on all edges. */
+function makeNoiseTile(size: number, base: [number, number, number], amp: number, seed: number, pebbles: boolean): HTMLCanvasElement {
+  const r = rng(seed * 7717);
+  const G = 8;
+  const grid = Array.from({ length: G * G }, () => r() - 0.5);
+  const at = (gx: number, gy: number) => grid[((gy + G) % G) * G + ((gx + G) % G)];
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = size;
+  const c = cv.getContext("2d")!;
+  const img = c.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const fx = (x / size) * G, fy = (y / size) * G;
+      const ix = Math.floor(fx), iy = Math.floor(fy);
+      let tx = fx - ix, ty = fy - iy;
+      tx = tx * tx * (3 - 2 * tx);
+      ty = ty * ty * (3 - 2 * ty);
+      const v = (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) + (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty;
+      const n = v * amp * 1.4 + (r() - 0.5) * amp * 0.8;
+      const k = (y * size + x) * 4;
+      img.data[k] = base[0] + n;
+      img.data[k + 1] = base[1] + n;
+      img.data[k + 2] = base[2] + n;
+      img.data[k + 3] = 255;
+    }
+  }
+  c.putImageData(img, 0, 0);
+  if (pebbles) {
+    for (let i = 0; i < 70; i++) {
+      const x = Math.floor(r() * size), y = Math.floor(r() * size), s = 1 + Math.floor(r() * 2);
+      c.fillStyle = r() < 0.5 ? "rgba(255,200,160,0.35)" : "rgba(60,20,30,0.4)";
+      c.fillRect(x, y, s, s);
+    }
+  }
+  return cv;
+}
+
+/** Round top-down tree canopy, moonlit from the top-left. */
+function tree(c: CanvasRenderingContext2D, x: number, y: number, rad: number): void {
+  c.fillStyle = "rgba(0,0,14,0.3)";
+  c.beginPath(); c.ellipse(x + 3, y + 4, rad, rad * 0.9, 0, 0, Math.PI * 2); c.fill();
+  c.fillStyle = "#0c2c33";
+  c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fill();
+  c.fillStyle = "#124543";
+  c.beginPath(); c.arc(x - rad * 0.15, y - rad * 0.15, rad * 0.72, 0, Math.PI * 2); c.fill();
+  c.fillStyle = "#226c62";
+  c.beginPath(); c.arc(x - rad * 0.35, y - rad * 0.35, rad * 0.32, 0, Math.PI * 2); c.fill();
+}
+
+/** Night rooftop seen from above, with a cast shadow for height and neon/rooftop details. */
+function building(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: () => number): void {
+  if (w < 8 || h < 8) return;
+  const ht = 4 + r() * 12;
+  c.fillStyle = "rgba(0,0,10,0.45)";
+  c.fillRect(x + ht * 0.5, y + ht * 0.7, w, h);
+  const roofs = ["#241852", "#2c1d60", "#1d1446", "#2a1a52"];
+  c.fillStyle = roofs[Math.floor(r() * roofs.length)];
+  c.fillRect(x, y, w, h);
+  c.fillStyle = "rgba(255,255,255,0.08)";
+  c.fillRect(x, y, w, 1.5);
+  c.fillRect(x, y, 1.5, h);
+  c.fillStyle = "rgba(0,0,0,0.3)";
+  c.fillRect(x, y + h - 1.5, w, 1.5);
+  c.fillRect(x + w - 1.5, y, 1.5, h);
+  // rooftop units
+  const units = Math.floor(r() * 4);
+  for (let i = 0; i < units; i++) {
+    const uw = 4 + r() * 6, uh = 4 + r() * 6;
+    const ux = x + 3 + r() * Math.max(1, w - uw - 6), uy = y + 3 + r() * Math.max(1, h - uh - 6);
+    c.fillStyle = "#3a2c70";
+    c.fillRect(ux, uy, uw, uh);
+    c.fillStyle = "rgba(0,0,0,0.35)";
+    c.fillRect(ux + 1, uy + uh, uw, 1.5);
+  }
+  // little lights
+  const lights = ["#ffd319", "#05d9e8", "#ff2a6d"];
+  for (let i = 0; i < 2 + r() * 4; i++) {
+    c.fillStyle = lights[Math.floor(r() * 3)];
+    c.fillRect(x + 2 + r() * (w - 4), y + 2 + r() * (h - 4), 1.6, 1.6);
+  }
+  // some buildings get a neon roof trim
+  if (r() < 0.16) {
+    const col = r() < 0.5 ? "5,217,232" : "255,42,109";
+    c.strokeStyle = `rgba(${col},0.35)`;
+    c.lineWidth = 4;
+    c.strokeRect(x + 1, y + 1, w - 2, h - 2);
+    c.strokeStyle = `rgba(${col},1)`;
+    c.lineWidth = 1.2;
+    c.strokeRect(x + 1, y + 1, w - 2, h - 2);
   }
 }
 

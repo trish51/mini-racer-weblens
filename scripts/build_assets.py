@@ -40,7 +40,7 @@ SHEETS = {
         6: ("billboard", 50, "prop"), 7: ("tower", 40, "prop"), 8: ("ac", 30, "prop"),
     }),
     "canyon": ("canyon-assets.jpg", {
-        0: ("ground", 110, "tile"), 1: ("road", 110, "tile"), 2: ("cliff", 0, "strip"),
+        0: ("ground", 110, "tile"), 2: ("cliff", 0, "strip"),
         3: ("cactus", 24, "prop"), 4: ("rocks", 30, "prop"), 5: ("tumbleweed", 18, "prop"),
         6: ("boulder", 20, "prop"), 7: ("prickly", 14, "prop"), 8: ("fence", 62, "prop"),
     }),
@@ -108,7 +108,7 @@ def seamless(rgb):
 
 
 # per-sprite brightness after grading (night asphalt must read darker than the kerbs)
-BRIGHTNESS = {"raceway_road": 0.55, "raceway_ground": 0.72, "neon_road": 0.85, "canyon_road": 1.22, "canyon_ground": 0.8}
+BRIGHTNESS = {"raceway_road": 0.55, "raceway_ground": 0.72, "neon_road": 0.85, "canyon_ground": 0.8}
 
 manifest = {"pxPerUnit": PX_PER_UNIT, "sprites": {}}
 
@@ -134,6 +134,15 @@ for theme, (fname, spec) in SHEETS.items():
             alpha = np.full(rgb.shape[:2], 255.0)
             out = save_rgba(rgb, alpha, os.path.join(OUT, f"{theme}_{name}.png"), size)
             manifest["sprites"][f"{theme}_{name}"] = {"kind": kind, "units": units, "w": out[0], "h": out[1]}
+            if theme == "canyon" and name == "ground":
+                # packed-sand road: same gravel language as the desert, lighter and calmer
+                road = ndimage.gaussian_filter(rgb, (1.2, 1.2, 0))
+                lum = road.mean(-1, keepdims=True)
+                road = (road * 0.6 + lum * 0.4) * [1.75, 1.5, 1.3]  # paler, calmer packed sand
+                road = np.clip(road, 0, 255)
+                px = int(round(90 * PX_PER_UNIT))
+                out = save_rgba(road, alpha, os.path.join(OUT, "canyon_road.png"), (px, px))
+                manifest["sprites"]["canyon_road"] = {"kind": "tile", "units": 90, "w": out[0], "h": out[1]}
             continue
         # prop: keep only this component, trim 2px of fringe
         mask = (lab[sl] == label) & ~bg[sl]
@@ -153,46 +162,55 @@ for theme, (fname, spec) in SHEETS.items():
 
 # ---------------------------------------------------------------- car
 
-CAR_UNITS = 32  # nose-to-tail length in world units
+CAR_UNITS = 36  # nose-to-tail length in world units
 FRAMES = 64
 
-src = np.asarray(Image.open(os.path.join(SRC, "car.jpg")).convert("RGB")).astype(float)
-src = src[:, : src.shape[1] // 2]  # left car only
-bgc = src[3, 3]
-near = np.sqrt(((src - bgc) ** 2).sum(-1)) < 38
-lab, _ = ndimage.label(near)
+src = np.asarray(Image.open(os.path.join(SRC, "car-original.jpg")).convert("RGB")).astype(float)
+r_, g_, b_ = src[..., 0], src[..., 1], src[..., 2]
+magenta = np.maximum.reduce([255 - r_, g_, 255 - b_]) < 70
+lab, _ = ndimage.label(magenta)
 edge_labels = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
-bgmask = np.isin(lab, list(edge_labels))
+bgmask = np.isin(lab, list(edge_labels))  # outside the car
+hole = magenta & ~bgmask  # the open cockpit (magenta inside the car)
 fg = ndimage.binary_erosion(~bgmask, iterations=2)
 ys, xs = np.nonzero(fg)
 y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-car_rgb = src[y0:y1, x0:x1][:, ::-1]  # flip: nose to the right
-car_a = (ndimage.gaussian_filter(fg[y0:y1, x0:x1].astype(float), 0.7) * 255)[:, ::-1]
+car_rgb = src[y0:y1, x0:x1].copy()  # nose already points right
+hole = ndimage.binary_dilation(hole[y0:y1, x0:x1], iterations=2) & fg[y0:y1, x0:x1]
+car_rgb[hole] = [22, 16, 40]  # dark seat, so the cockpit reads even without a Bitmoji
+car_a = ndimage.gaussian_filter(fg[y0:y1, x0:x1].astype(float), 0.7) * 255
 H, W = car_a.shape
-
-# cockpit = centroid of dark pixels in the central band
-lum = (car_rgb * [0.3, 0.59, 0.11]).sum(-1)
-band = np.zeros_like(lum, bool)
-band[int(H * 0.3):int(H * 0.7), int(W * 0.25):int(W * 0.75)] = True
-dark = band & (lum < 75) & (car_a > 128)
-cy_, cx_ = np.nonzero(dark)
+cy_, cx_ = np.nonzero(hole)
 cockpit = ((cx_.mean() - W / 2) / W * CAR_UNITS, (cy_.mean() - H / 2) / W * CAR_UNITS)
 
 
-def gunmetal(rgb):
+def repaint(rgb, body_fn):
+    """Recolour the purple/pink body paint, keep cyan/orange accents, tyres and outlines."""
     x = rgb / 255.0
     mx, mn = x.max(-1), x.min(-1)
     light = (mx + mn) / 2
     sat = np.where(mx - mn < 1e-6, 0, (mx - mn) / (1 - np.abs(2 * light - 1) + 1e-6))
-    body = (light > 0.5) & (sat < 0.7) & (x[..., 2] >= x[..., 0] - 0.05)
-    g = (light * 0.42 + 0.06)[..., None] * np.array([0.9, 0.96, 1.1])
-    x = np.where(body[..., None], g, x)
-    return np.clip(x * 255, 0, 255)
+    rr, gg, bb = x[..., 0], x[..., 1], x[..., 2]
+    # hue in degrees
+    hue = np.degrees(np.arctan2(np.sqrt(3) * (gg - bb), 2 * rr - gg - bb)) % 360
+    paint = ((hue >= 255) | (hue <= 10)) & (sat > 0.2) & (light > 0.09)  # keep near-black outlines
+    out = np.where(paint[..., None], body_fn(light)[..., :3], x)
+    return np.clip(out * 255, 0, 255)
 
+
+def pearl_fn(l):
+    return np.stack([178 + l * 80, 176 + l * 78, 192 + l * 66], -1) / 255.0
+
+
+def gunmetal_fn(l):
+    return np.stack([62 + l * 120, 68 + l * 124, 80 + l * 136], -1) / 255.0
+
+
+skins = (("pearl", repaint(car_rgb, pearl_fn)), ("gunmetal", repaint(car_rgb, gunmetal_fn)))
 
 car_px_len = CAR_UNITS * PX_PER_UNIT
 cell = int(math.ceil(car_px_len * 1.12)) + 2
-for skin, rgb in (("pearl", car_rgb), ("gunmetal", gunmetal(car_rgb))):
+for skin, rgb in skins:
     base = Image.fromarray(np.dstack([rgb, car_a]).astype(np.uint8), "RGBA")
     big = 4  # rotate at 4x, then downscale for clean anti-aliased pixels
     bw = int(round(car_px_len * big))

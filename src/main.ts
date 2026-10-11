@@ -1,7 +1,8 @@
 // main.ts — Pocket Racer game flow: home (track cards) -> countdown -> race -> results.
 // The car always accelerates; hold the LEFT half of the screen to steer left, RIGHT half to steer right.
 import "@fontsource/press-start-2p/latin-400.css";
-import "@fontsource/vt323/latin-400.css";
+import "@fontsource/pixelify-sans/latin-400.css";
+import "@fontsource/pixelify-sans/latin-600.css";
 import "./style.css";
 import { TrackPath, CarState, LapTracker, stepCar } from "./track";
 import { TRACKS, DEFAULT_TUNING, KPH_SCALE, CAR_SKIN, START_BEHIND, TrackDef } from "./tracks";
@@ -542,7 +543,8 @@ function frame(now: number): void {
       goTimer -= dt;
       if (goTimer <= 0) show("countdown", false);
     }
-    sfx.engine(car.speed / DEFAULT_TUNING.maxSpeed, true);
+    // finishRace() may have run inside the physics loop: only keep the engine on while racing
+    if (state === "racing") sfx.engine(car.speed / DEFAULT_TUNING.maxSpeed, true);
   }
   if (state === "countdown" || state === "racing") {
     const la = car.speed * 0.3;

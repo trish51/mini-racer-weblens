@@ -4,7 +4,7 @@
 const MAX_KPH = 260;
 const START = Math.PI * 0.75; // ring opens at the bottom
 const SWEEP = Math.PI * 1.5;
-const RES = 0.5;
+const RES = Math.min(window.devicePixelRatio || 1, 2); // full resolution: the number must be easy to read
 
 export class Gauge {
   private ctx: CanvasRenderingContext2D;
@@ -56,7 +56,7 @@ export class Gauge {
     // needle
     const a = START + SWEEP * v;
     c.beginPath();
-    c.moveTo(cx + Math.cos(a) * (R * 0.35), cy + Math.sin(a) * (R * 0.35));
+    c.moveTo(cx + Math.cos(a) * (R * 0.66), cy + Math.sin(a) * (R * 0.66));
     c.lineTo(cx + Math.cos(a) * (R - 2), cy + Math.sin(a) * (R - 2));
     c.strokeStyle = "#ff2a6d";
     c.lineWidth = 5;
@@ -66,10 +66,10 @@ export class Gauge {
     c.textAlign = "center";
     c.textBaseline = "middle";
     c.fillStyle = "#f4f0ff";
-    c.font = "40px VT323, monospace";
-    c.fillText(String(Math.round(kph)), cx, cy + 4);
+    c.font = "18px 'Press Start 2P', monospace";
+    c.fillText(String(Math.round(kph)), cx, cy + 2);
     c.fillStyle = "#05d9e8";
-    c.font = "22px VT323, monospace";
-    c.fillText("km/h", cx, cy + 30);
+    c.font = "600 13px 'Pixelify Sans', monospace";
+    c.fillText("km/h", cx, cy + 24);
   }
 }
