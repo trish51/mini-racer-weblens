@@ -238,7 +238,7 @@ function renderMenu(): void {
   setCard(trackIdx);
   const total = championshipTotal();
   $("champLine").innerHTML = total !== null
-    ? `CHAMPIONSHIP <b>${fmt(total)}</b>`
+    ? `CHAMPIONSHIP <b>${fmt(total)}</b> · <b>${pts(progress.champBest || total)}</b>`
     : `FINISH ALL 3 TRACKS · <b>${tracksDone()}/3</b>`;
   updateBoardButton("menuBoardBtn");
 }
@@ -371,7 +371,7 @@ function finishRace(): void {
   if (total !== null) {
     const improved = !progress.champBest || total < progress.champBest;
     if (champBefore === null) {
-      $("champBanner").textContent = `CHAMPIONSHIP COMPLETE · ${fmt(total)}`;
+      $("champBanner").innerHTML = `CHAMPIONSHIP COMPLETE<br>${fmt(total)} · ${pts(total)}`;
       show("champBanner", true);
     }
     if (improved) progress.champBest = total;
@@ -380,7 +380,7 @@ function finishRace(): void {
       setBoardStatus("Sending to leaderboard…", "");
       void snap.submitChampionship(progress.champBest).then((res) => {
         boardSynced = res.ok;
-        setBoardStatus(snap.describe(res, fmt), res.ok ? "good" : "bad");
+        setBoardStatus(snap.describe(res), res.ok ? "good" : "bad");
       });
     }
   } else {
@@ -404,6 +404,7 @@ function finishRace(): void {
   show("countdown", false);
 }
 
+const pts = (ms: number) => `${snap.champPoints(ms).toLocaleString("en-US")} PTS`;
 let boardSynced = false; // has this session's championship total reached Snapchat?
 
 function setBoardStatus(text: string, cls: string, id = "boardStatus"): void {
@@ -415,10 +416,10 @@ function setBoardStatus(text: string, cls: string, id = "boardStatus"): void {
 
 async function openLeaderboard(): Promise<void> {
   const id = state === "results" ? "boardStatus" : "menuBoardStatus";
-  if (progress.champBest) setBoardStatus(`Sending ${fmt(progress.champBest)}…`, "", id);
+  if (progress.champBest) setBoardStatus(`Sending ${pts(progress.champBest)}…`, "", id);
   const res = await snap.showLeaderboard(progress.champBest || undefined);
   if (progress.champBest) boardSynced = boardSynced || res.ok;
-  if (progress.champBest || !res.ok) setBoardStatus(snap.describe(res, fmt), res.ok ? "good" : "bad", id);
+  if (progress.champBest || !res.ok) setBoardStatus(snap.describe(res), res.ok ? "good" : "bad", id);
 }
 
 function pause(): void {

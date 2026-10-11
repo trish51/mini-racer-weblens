@@ -148,19 +148,26 @@ async function trySubmit(score: number, ordering: "ascending" | undefined): Prom
   }
 }
 
-/** Submits the championship total (ms, lower is better). Never throws. */
+/**
+ * Championship points: 100 points per second under 2 minutes,
+ * so a 0:36.20 total scores 8,380. Higher is better, like every Web Lens leaderboard that shows
+ * scores: Snapchat's panel shows its default high-score-wins board, and lower-is-better ("ascending")
+ * submissions land somewhere the panel doesn't show.
+ */
+export const POINTS_CAP_MS = 120_000;
+export function champPoints(totalMs: number): number {
+  return Math.max(1, Math.round((POINTS_CAP_MS - totalMs) / 10));
+}
+
+/** Submits the championship as points (higher is better, Snapchat's default ordering). Never throws. */
 export async function submitChampionship(totalMs: number): Promise<SubmitResult> {
   if (!has("leaderboards")) return { ok: false, error: "UNSUPPORTED" };
   sniffBridge();
-  const score = Math.round(totalMs);
-  let res = await trySubmit(score, "ascending");
+  const score = champPoints(totalMs);
+  const res = await trySubmit(score, undefined);
   if (res.ok) return res;
   await new Promise((r) => setTimeout(r, 800));
-  res = await trySubmit(score, "ascending");
-  if (res.ok) return res;
-  // Last resort: the host may refuse the ordering flag; a plain submission still records the time.
-  const plain = await trySubmit(score, undefined);
-  return plain.ok ? plain : res;
+  return trySubmit(score, undefined);
 }
 
 /** Opens Snapchat's leaderboard panel. Per Snap's docs, (re)submit the score first so it has data. */
@@ -179,9 +186,9 @@ export async function showLeaderboard(totalMs?: number): Promise<SubmitResult> {
 }
 
 /** One line for the screen: what Snapchat said about the last submission. */
-export function describe(res: SubmitResult, fmt: (ms: number) => string): string {
+export function describe(res: SubmitResult): string {
   if (res.ok) {
-    const best = res.best !== undefined ? ` · board best ${fmt(res.best)}` : " · no best returned";
+    const best = res.best !== undefined ? ` · board best ${res.best.toLocaleString("en-US")} pts` : " · no best returned";
     return `✓ Sent to leaderboard${best}`;
   }
   return `Leaderboard not saved: ${res.error}${res.detail ? " · " + res.detail : ""}`;
