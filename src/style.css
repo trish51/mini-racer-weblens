@@ -39,10 +39,6 @@ canvas#game {
   image-rendering: pixelated; image-rendering: crisp-edges;
 }
 
-body::after { /* CRT scanlines */
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 60;
-  background: repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, 0.14) 2px 3px);
-}
 
 /* ---------- screens + transitions ---------- */
 .screen {

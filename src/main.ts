@@ -106,6 +106,9 @@ function championshipTotal(): number | null {
   return sum;
 }
 
+/** Card index that loops: past the last track comes back to the first, and vice versa. */
+const wrap = (i: number) => (i + TRACKS.length) % TRACKS.length;
+
 const tracksDone = () => TRACKS.filter((t) => progress.pbs[t.id]).length;
 
 // ---------- screens + transitions ----------
@@ -220,8 +223,6 @@ function setCard(i: number): void {
   cards.forEach((c, k) => c.classList.toggle("current", k === trackIdx));
   document.querySelectorAll("#cardDots i").forEach((d, k) => d.classList.toggle("on", k === trackIdx));
   document.documentElement.style.setProperty("--accent", def.theme.accent);
-  ($("prevTrack") as HTMLButtonElement).disabled = trackIdx === 0;
-  ($("nextTrack") as HTMLButtonElement).disabled = trackIdx === TRACKS.length - 1;
   const open = unlocked(trackIdx);
   const start = $<HTMLButtonElement>("startBtn");
   start.disabled = !open;
@@ -279,8 +280,8 @@ function goMenu(): void {
     if (!dragging) return;
     dragging = false;
     $("strip").classList.remove("dragging");
-    if (dx < -50 && trackIdx < TRACKS.length - 1) setCard(trackIdx + 1);
-    else if (dx > 50 && trackIdx > 0) setCard(trackIdx - 1);
+    if (dx < -50) setCard(wrap(trackIdx + 1));
+    else if (dx > 50) setCard(wrap(trackIdx - 1));
     else setCard(trackIdx);
   };
   window.addEventListener("pointerup", end);
@@ -603,8 +604,8 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-tap("prevTrack", () => setCard(trackIdx - 1));
-tap("nextTrack", () => setCard(trackIdx + 1));
+tap("prevTrack", () => setCard(wrap(trackIdx - 1)));
+tap("nextTrack", () => setCard(wrap(trackIdx + 1)));
 tap("startBtn", startRace);
 tap("menuBoardBtn", () => void snap.showLeaderboard());
 tap("pauseBtn", pause);

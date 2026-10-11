@@ -533,22 +533,30 @@ export class TrackArt {
       c.stroke();
     }
 
-    // the barrier: a line of rocks with fence runs on the straights, right where the wall is
-    const step = Math.max(1, Math.round(26 / (path.length / path.n)));
-    let k = 0;
-    for (let i = 0; i < path.n; i += step, k++) {
-      for (const side of [1, -1]) {
+    // the barrier: rocks, boulders and the odd fence run, placed at random gaps just OUTSIDE the
+    // wall line (R + E) so the car can never drive over them, and never overlapping each other
+    const spacing = path.length / path.n;
+    for (const side of [1, -1]) {
+      let i = Math.floor(r() * 10);
+      while (i < path.n) {
+        const roll = r();
         const Rc = this.curv[i];
+        const straight = Math.abs(Rc) > 240;
+        const kind = straight && roll < 0.22 ? "fence" : roll < 0.7 ? "rocks" : "boulder";
+        const scale = kind === "fence" ? 0.7 : 0.5 + r() * 0.25;
+        const info = SPRITES[kind === "fence" ? "canyon_fence" : kind === "rocks" ? "canyon_rocks" : "canyon_boulder"];
+        const depth = ((kind === "fence" ? info.uh : Math.max(info.uw ?? info.units, info.uh ?? info.units)) ?? info.units) * scale / 2;
+        const reach = ((kind === "fence" ? info.uw : depth * 2) ?? info.units) * (kind === "fence" ? scale / 2 : 0.5);
         const p = path.pts[i], n = path.nrm[i];
-        const off = R + E + 5;
+        const off = R + E + depth + 2;
         const x = p.x + n.x * off * side, y = p.y + n.y * off * side;
-        if (this.path.closest(x, y, -1, 0).dist < R + E + 2) continue; // would sit on another section
-        const straight = Math.abs(Rc) > 220;
-        if (straight && k % 4 !== 0) {
-          if (k % 4 === 1) this.drawSprite(c, "canyon_fence", x, y, Math.atan2(n.y, n.x) + Math.PI / 2, 0.7);
-          continue;
+        if (this.free(x, y, reach, R + E + 1, depth)) {
+          const name = kind === "fence" ? "canyon_fence" : kind === "rocks" ? "canyon_rocks" : "canyon_boulder";
+          const rot = kind === "fence" ? Math.atan2(n.y, n.x) + Math.PI / 2 : r() * Math.PI * 2;
+          this.drawSprite(c, name, x, y, rot, scale);
+          this.placed.push({ x, y, r: reach });
         }
-        this.drawSprite(c, r() < 0.5 ? "canyon_rocks" : "canyon_boulder", x, y, r() * Math.PI * 2, 0.55 + r() * 0.2);
+        i += Math.max(1, Math.round((40 + r() * 70) / spacing)); // random gaps: 40-110 units
       }
     }
   }
