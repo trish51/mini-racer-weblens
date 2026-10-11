@@ -38,7 +38,8 @@ if (params.has("dev")) (window as unknown as { __map: (i: number) => string })._
 interface Progress {
   pbs: { [trackId: string]: number };
   champBest: number; // best submitted championship total (ms), 0 = none
-  races?: number; // finished races, used to keep showing the steering hint to new players
+  races?: number; // finished races
+  hintSeen?: boolean; // the steering hint shows once ever: on the very first race
 }
 let progress: Progress = { pbs: {}, champBest: 0 };
 const ghosts: { [trackId: string]: number[] } = {}; // flat [x*10, y*10, heading*1000] at GHOST_HZ
@@ -66,6 +67,8 @@ const laps = new LapTracker(8);
 let raceTime = 0;
 let countdown = 0;
 let goTimer = 0;
+let hintHold = 0; // first race only: seconds the hint stays up alone before the lights start
+const HINT_HOLD = 1.5;
 let accumulator = 0;
 let cam: Camera = { x: 0, y: 0 };
 let recording: number[] = [];
@@ -318,7 +321,15 @@ function startRace(): void {
     show("goText", false);
     show("deltaChip", false);
     document.querySelector(".dots")!.classList.remove("hidden");
-    show("hint", (progress.races ?? 0) < 3);
+    const firstRace = !progress.hintSeen;
+    hintHold = firstRace ? HINT_HOLD : 0;
+    $("hint").classList.remove("fading");
+    show("hint", firstRace);
+    document.querySelector(".dots")!.classList.toggle("pending", firstRace); // lights appear after the hold, space kept
+    if (firstRace) {
+      progress.hintSeen = true;
+      saveProgress();
+    }
     document.querySelectorAll(".dots i").forEach((d) => d.classList.remove("on"));
     updateHud();
   });
@@ -555,14 +566,20 @@ function frame(now: number): void {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
 
-  if (state === "countdown") {
+  if (state === "countdown" && hintHold > 0) {
+    // first race: the hint reads on its own, then the lights start
+    hintHold -= dt;
+    if (hintHold <= 0) document.querySelector(".dots")!.classList.remove("pending");
+  } else if (state === "countdown") {
     const step = COUNTDOWN / 3; // three lights, evenly spaced
     const before = Math.ceil(countdown / step);
     countdown -= dt;
     const lit = 3 - Math.max(0, Math.ceil(countdown / step));
     document.querySelectorAll(".dots i").forEach((d, i) => d.classList.toggle("on", i < lit + 1 && countdown > 0));
     if (Math.ceil(countdown / step) !== before && countdown > 0) sfx.beep(440);
+    if (countdown < 0.45) $("hint").classList.add("fading"); // gone just before GO
     if (countdown <= 0) {
+      show("hint", false);
       state = "racing";
       goTimer = 0.8;
       show("goText", true);
@@ -578,9 +595,11 @@ function frame(now: number): void {
     }
     if (goTimer > 0) {
       goTimer -= dt;
-      if (goTimer <= 0) show("goText", false);
+      if (goTimer <= 0) {
+        show("goText", false);
+        show("countdown", false);
+      }
     }
-    if (raceTime > 2.5) show("countdown", false); // the steering hint stays up for the first 2.5 s
     // finishRace() may have run inside the physics loop: only keep the engine on while racing
     if (state === "racing") sfx.engine(car.speed / DEFAULT_TUNING.maxSpeed, true);
   }
