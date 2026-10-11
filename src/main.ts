@@ -630,7 +630,8 @@ tap("muteBtn", () => {
   buildCards();
   renderMenu();
   requestAnimationFrame(frame);
-  const fonts = ['18px "Press Start 2P"', '15px "Pixelify Sans"', '600 15px "Pixelify Sans"'].map((f) => document.fonts.load(f).catch(() => []));
+  const fonts = ['18px "Press Start 2P"', '15px "Pixelify Sans"', '600 15px "Pixelify Sans"', '12px "PR Signs"']
+    .map((f) => document.fonts.load(f, "AZラーメン居酒屋").catch(() => []));
   await Promise.all([loadSprites(), snap.initSnap(), ...fonts]);
   prepareCar(CAR_SKIN);
   await loadAll();

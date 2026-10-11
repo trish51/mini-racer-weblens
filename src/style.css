@@ -1,6 +1,9 @@
 /* Pocket Racer — synthwave x 16-bit.
    Layout: full-screen pixel canvas; UI floats over it in hard-edged neon panels. One button
    language everywhere: navy fill + cyan border; tapping flashes it to magenta. */
+/* Neon City sign lettering: DotGothic16 (OFL), subset by scripts/build_sign_font.py */
+@font-face { font-family: "PR Signs"; src: url("./fonts/signs.woff2") format("woff2"); font-display: block; }
+
 :root {
   --safe-top: calc(env(safe-area-inset-top, 0px) + var(--dev-inset, 0px));
   --safe-bottom: env(safe-area-inset-bottom, 0px);

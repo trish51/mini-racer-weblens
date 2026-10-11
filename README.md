@@ -45,3 +45,7 @@ The car (art/source/car-f1.png) is recoloured into two liveries; pick one with `
 | `src/gauge.ts` | Ring speedometer |
 | `src/snap.ts` | Web Lens API: storage, leaderboard, Bitmoji (all fail soft) |
 | `src/audio.ts` | Synthesized engine and beeps |
+
+## Fonts
+- **Press Start 2P** (titles, numbers) and **Pixelify Sans** (UI text), bundled from npm `@fontsource` (OFL).
+- **DotGothic16** (Neon City signs, OFL, licence text at `art/fonts/DotGothic16-OFL.txt`), subset to just the characters in `src/signs.ts` by `python3 scripts/build_sign_font.py`. Re-run it after you edit the sign words.

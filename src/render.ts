@@ -6,6 +6,7 @@
 import { TrackPath } from "./track";
 import { TrackDef } from "./tracks";
 import { IMG, SPRITES, CAR } from "./sprites";
+import { SIGN_WORDS, BLADE_WORDS, SIGN_FONT } from "./signs";
 
 export const PX_PER_UNIT = 1.2; // low-res pixels per world unit (must match build_assets.py)
 export const VIEW_UNITS = 260; // world units visible across the screen
@@ -469,7 +470,10 @@ export class TrackArt {
     for (const sg of signs) {
       const d = this.path.closest(sg.x + sg.w / 2, sg.y + sg.h / 2, -1, 0).dist;
       if (d < R + E + 6) continue; // hidden under the highway
-      if (d < 360 && r() < 0.45) {
+      const reach = Math.max(sg.w, sg.h) * 1.1 + 6 + Math.max(sg.w, sg.h) / 2;
+      // animated signs are drawn every frame on top, so only animate ones whose glow can't touch the road;
+      // everything else is baked in BEFORE the highway is painted, so the highway always covers it
+      if (d > R + E + reach + 8 && d < 380 && r() < 0.5) {
         sg.anim = r() < 0.4 ? "flicker" : "pulse";
         this.fx.push({ kind: "sign", x: sg.x, y: sg.y, sign: sg });
       } else drawSign(c, sg, 1);
@@ -799,7 +803,9 @@ interface Sign {
 }
 
 const SIGN_RGB = ["255,42,109", "5,217,232", "255,211,25", "255,138,61", "190,90,255"];
-const WORDS = ["HOTEL", "RAMEN", "BAR", "SUSHI", "24H", "CLUB", "NOODLE", "ARCADE", "KARAOKE", "LOVE", "SAKE", "NEON", "TAXI", "CAFE"];
+
+/** Rough sign-font width of a string in ems (Japanese full width, Latin half width). */
+const ems = (t: string) => [...t].reduce((a, ch) => a + (ch.charCodeAt(0) > 0x7f ? 1 : 0.55), 0);
 
 function hash(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
@@ -815,15 +821,6 @@ function signIntensity(s: Sign, t: number): number {
   }
   if (s.anim === "pulse") return 0.6 + 0.4 * Math.sin(t * 2.2 + s.phase);
   return 1;
-}
-
-/** Pseudo-kanji: a 3x4 grid of lit cells, deterministic per seed. */
-function glyph(c: CanvasRenderingContext2D, x: number, y: number, cell: number, seed: number): void {
-  for (let gy = 0; gy < 4; gy++) {
-    for (let gx = 0; gx < 3; gx++) {
-      if (hash(seed * 17 + gy * 5 + gx) < 0.52 || (gx === 1 && gy % 2 === 0)) c.fillRect(x + gx * cell, y + gy * cell, cell * 0.9, cell * 0.9);
-    }
-  }
 }
 
 function drawSign(c: CanvasRenderingContext2D, s: Sign, k: number): void {
@@ -844,16 +841,23 @@ function drawSign(c: CanvasRenderingContext2D, s: Sign, k: number): void {
   c.lineWidth = 0.9;
   c.strokeRect(s.x + 0.5, s.y + 0.5, s.w - 1, s.h - 1);
   c.fillStyle = `rgba(${s.rgb},${0.2 + 0.8 * k})`;
-  if (s.kind === "blade") {
-    const cell = (s.w - 3) / 3;
-    const n = Math.floor((s.h - 3) / (cell * 4.6));
-    for (let i = 0; i < n; i++) glyph(c, s.x + 1.6, s.y + 1.8 + i * cell * 4.6, cell, s.seed + i);
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  if (s.kind === "blade" && s.text) {
+    // vertical sign: one character per cell, top to bottom
+    const chars = [...s.text];
+    const cell = Math.min(s.w - 2.2, (s.h - 2.5) / chars.length);
+    c.font = `${cell.toFixed(2)}px ${SIGN_FONT}, monospace`;
+    chars.forEach((ch, i) => c.fillText(ch, cx, s.y + 1.4 + cell * (i + 0.5)));
   } else if (s.text) {
-    const size = Math.min(s.h - 2.4, (s.w - 3) / (s.text.length * 1.05));
-    c.font = `${size.toFixed(2)}px "Press Start 2P", monospace`;
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.fillText(s.text, cx, cy + 0.3);
+    let size = s.h - 2.6;
+    c.font = `${size.toFixed(2)}px ${SIGN_FONT}, monospace`;
+    const tw = c.measureText(s.text).width;
+    if (tw > s.w - 3) {
+      size *= (s.w - 3) / tw;
+      c.font = `${size.toFixed(2)}px ${SIGN_FONT}, monospace`;
+    }
+    c.fillText(s.text, cx, cy + 0.4);
   }
 }
 
@@ -942,17 +946,19 @@ function tower(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: 
   const rgb = () => SIGN_RGB[Math.floor(r() * SIGN_RGB.length)];
   if (H > 12 && r() < 0.5) {
     // vertical blade sign hanging off a wall corner
-    const bh = Math.min(H + 8, 20 + r() * 16), left = r() < 0.5;
-    signs.push({ kind: "blade", x: left ? x - 3 : x + w - 5, y: y + roofH - 6, w: 8, h: bh, rgb: rgb(), seed: Math.floor(r() * 999), phase: r() * 10 });
+    const word = BLADE_WORDS[Math.floor(r() * BLADE_WORDS.length)];
+    const left = r() < 0.5, bw = 8;
+    const bh = [...word].length * (bw - 2.2) + 3;
+    signs.push({ kind: "blade", x: left ? x - 3 : x + w - 5, y: y + roofH - 6, w: bw, h: bh, rgb: rgb(), text: word, seed: 0, phase: r() * 10 });
   }
   if (H > 8 && w > 22 && r() < 0.45) {
-    const word = WORDS[Math.floor(r() * WORDS.length)];
-    const sw = Math.min(w - 2, word.length * 5.6 + 5);
+    const word = SIGN_WORDS[Math.floor(r() * SIGN_WORDS.length)];
+    const sw = Math.min(w - 2, ems(word) * 5.6 + 5);
     signs.push({ kind: "wall", x: x + (w - sw) / 2, y: y + roofH + 1.5, w: sw, h: 8, rgb: rgb(), text: word, seed: 0, phase: r() * 10 });
   }
   if (roofH > 18 && w > 28 && r() < 0.35) {
-    const word = WORDS[Math.floor(r() * WORDS.length)];
-    const sw = Math.min(w - 4, word.length * 6.4 + 6);
+    const word = SIGN_WORDS[Math.floor(r() * SIGN_WORDS.length)];
+    const sw = Math.min(w - 4, ems(word) * 7 + 6);
     signs.push({ kind: "roof", x: x + (w - sw) / 2, y: y + roofH - 13, w: sw, h: 10, rgb: rgb(), text: word, seed: 0, phase: r() * 10 });
   }
 }
