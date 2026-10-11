@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import archiver from "archiver";
 
-const out = "pocket-gp-weblens.zip";
+const out = "pocket-racer-weblens.zip";
 const output = fs.createWriteStream(out);
 const zip = archiver("zip", { zlib: { level: 9 } });
 zip.pipe(output);

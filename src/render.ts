@@ -1,14 +1,16 @@
 // render.ts — retro (synthwave x 16-bit) Canvas 2D renderer.
-// The game draws into a LOW-RES canvas that CSS scales up with `image-rendering: pixelated`,
-// so everything gets chunky pixels for free. The track is pre-painted once into a texture at
-// exactly the on-screen pixel density, and the camera snaps to whole pixels so nothing shimmers.
+// The game draws into a low-res canvas that CSS scales up with `image-rendering: pixelated`.
+// Each track is painted once into a texture at exactly the on-screen pixel density, from the
+// processed art in ./sprites (tiles as patterns, strips mapped along the road, props placed
+// around it). The camera snaps to whole pixels so nothing shimmers.
 import { TrackPath } from "./track";
 import { TrackDef } from "./tracks";
+import { IMG, SPRITES, CAR } from "./sprites";
 
-export const PX_PER_UNIT = 0.75; // low-res pixels per world unit (sets the pixel size)
-export const VIEW_UNITS = 300; // world units visible across the screen
+export const PX_PER_UNIT = 1.2; // low-res pixels per world unit (must match build_assets.py)
+export const VIEW_UNITS = 260; // world units visible across the screen
 const S = PX_PER_UNIT;
-const MARGIN = 220;
+const MARGIN = 260;
 
 export interface Camera {
   x: number;
@@ -23,9 +25,7 @@ export interface CarPose {
 
 export interface CarDraw {
   pose: CarPose;
-  body: string;
-  stripe: string;
-  alpha: number;
+  ghost: boolean;
   face?: HTMLImageElement | null;
 }
 
@@ -46,6 +46,10 @@ function rng(seed: number): () => number {
 
 // ---------------------------------------------------------------- track texture
 
+interface Placed { x: number; y: number; r: number }
+type Img = HTMLImageElement | HTMLCanvasElement;
+const shadows: Record<string, HTMLCanvasElement> = {};
+
 export class TrackArt {
   clean: HTMLCanvasElement;
   live: HTMLCanvasElement; // clean + this race's skid marks
@@ -54,14 +58,18 @@ export class TrackArt {
   minY: number;
   w: number;
   h: number;
+  private cum: number[] = []; // cumulative length at each sample
+  private curv: number[] = []; // signed curvature radius per sample (+ = curving toward +normal)
+  private placed: Placed[] = [];
+  private outward = 1; // which normal side faces away from the track centre at the start line
 
   constructor(public def: TrackDef, public path: TrackPath) {
     const b = path.bounds();
-    // snap the texture origin so it lands on whole screen pixels
     this.minX = Math.floor((b.cx - b.w / 2 - MARGIN) * S) / S;
     this.minY = Math.floor((b.cy - b.h / 2 - MARGIN) * S) / S;
     this.w = b.w + MARGIN * 2;
     this.h = b.h + MARGIN * 2;
+    this.measure();
     this.clean = document.createElement("canvas");
     this.clean.width = Math.ceil(this.w * S);
     this.clean.height = Math.ceil(this.h * S);
@@ -80,13 +88,37 @@ export class TrackArt {
 
   skid(x0: number, y0: number, x1: number, y1: number, alpha: number): void {
     const c = this.liveCtx;
-    c.strokeStyle = this.def.theme.style === "neon" ? `rgba(255,42,109,${alpha * 1.4})` : `rgba(15,5,20,${alpha})`;
-    c.lineWidth = 1.2;
+    c.strokeStyle = this.def.theme.style === "neon" ? `rgba(255,42,109,${alpha * 1.2})` : `rgba(10,4,18,${alpha})`;
+    c.lineWidth = 1.4;
     c.lineCap = "square";
     c.beginPath();
     c.moveTo((x0 - this.minX) * S, (y0 - this.minY) * S);
     c.lineTo((x1 - this.minX) * S, (y1 - this.minY) * S);
     c.stroke();
+  }
+
+  private measure(): void {
+    const { path } = this;
+    let acc = 0;
+    for (let i = 0; i < path.n; i++) {
+      this.cum.push(acc);
+      const a = path.pts[i], b = path.pts[(i + 1) % path.n];
+      acc += Math.hypot(b.x - a.x, b.y - a.y);
+    }
+    for (let i = 0; i < path.n; i++) {
+      const a = path.pts[(i - 3 + path.n) % path.n], b = path.pts[i], c = path.pts[(i + 3) % path.n];
+      const ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y), ca = Math.hypot(a.x - c.x, a.y - c.y);
+      const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+      const area = Math.abs(cross) / 2;
+      const R = area < 1e-6 ? 1e9 : (ab * bc * ca) / (4 * area);
+      // which side the centre of curvature is on, expressed in the normal's sign
+      const n = path.nrm[i];
+      const toward = (c.x - 2 * b.x + a.x) * n.x + (c.y - 2 * b.y + a.y) * n.y;
+      this.curv.push(toward >= 0 ? R : -R);
+    }
+    const b = path.bounds();
+    const p0 = path.pts[0], n0 = path.nrm[0];
+    this.outward = (p0.x - b.cx) * n0.x + (p0.y - b.cy) * n0.y >= 0 ? 1 : -1;
   }
 
   // ---- painting helpers (world coordinates) ----
@@ -96,22 +128,29 @@ export class TrackArt {
     c.beginPath();
     path.pts.forEach((p, i) => {
       const n = path.nrm[i];
-      const x = p.x + n.x * offset * side;
-      const y = p.y + n.y * offset * side;
+      const x = p.x + n.x * offset * side, y = p.y + n.y * offset * side;
       if (i === 0) c.moveTo(x, y);
       else c.lineTo(x, y);
     });
     c.closePath();
   }
 
-  private strokePath(c: CanvasRenderingContext2D, width: number, color: string): void {
+  private strokePath(c: CanvasRenderingContext2D, width: number, style: string | CanvasPattern): void {
     this.trace(c);
-    c.strokeStyle = color;
+    c.strokeStyle = style;
     c.lineWidth = width;
     c.stroke();
   }
 
-  /** Quads between radius r0..r1 on one side of the centerline, coloured per segment. */
+  private pattern(c: CanvasRenderingContext2D, name: string): CanvasPattern | string {
+    const img = IMG[name];
+    if (!img) return "#333";
+    const p = c.createPattern(img, "repeat")!;
+    p.setTransform(new DOMMatrix().scale(1 / S)); // tile pixels are already at screen density
+    return p;
+  }
+
+  /** Quads between radius r0..r1 on one side of the centreline, coloured per segment. */
   private band(c: CanvasRenderingContext2D, r0: number, r1: number, side: number, color: (i: number) => string | null): void {
     const { path } = this;
     for (let i = 0; i < path.n; i++) {
@@ -130,18 +169,110 @@ export class TrackArt {
     }
   }
 
-  /** Random spots at least `clear` units from the centerline (and at most clear+spread). */
-  private spots(r: () => number, count: number, clear: number, spread: number, tries = 1500): { x: number; y: number }[] {
-    const out: { x: number; y: number }[] = [];
-    for (let i = 0; i < tries && out.length < count; i++) {
-      const x = this.minX + r() * this.w;
-      const y = this.minY + r() * this.h;
-      const d = this.path.closest(x, y, -1, 0).dist;
-      if (d < clear || d > clear + spread) continue;
-      if (out.some((o) => Math.hypot(o.x - x, o.y - y) < 22)) continue;
-      out.push({ x, y });
+  /**
+   * Maps a horizontal strip image along the path between radius r0 and r1 on one side.
+   * The strip's top edge sits at r0 (flip=false). Split into sub-bands so curves don't gap,
+   * and clipped on the inside of tight corners so the band never folds over itself.
+   */
+  private stripBand(c: CanvasRenderingContext2D, img: Img, r0: number, r1: number, side: number, flip: boolean, repeat: number, subBands = 3): void {
+    const { path } = this;
+    const iw = img.width, ih = img.height;
+    for (let sb = 0; sb < subBands; sb++) {
+      const a0 = r0 + ((r1 - r0) * sb) / subBands;
+      const a1 = r0 + ((r1 - r0) * (sb + 1)) / subBands;
+      const v0 = (sb / subBands) * ih, vh = ih / subBands;
+      for (let i = 0; i < path.n; i++) {
+        const j = (i + 1) % path.n;
+        const R = this.curv[i];
+        if (Math.sign(R) === side && a1 > Math.abs(R) * 0.85) continue; // inside of a tight corner
+        const p = path.pts[i], q = path.pts[j], n = path.nrm[i], m = path.nrm[j];
+        const mid = (a0 + a1) / 2;
+        const px = p.x + n.x * mid * side, py = p.y + n.y * mid * side;
+        const qx = q.x + m.x * mid * side, qy = q.y + m.y * mid * side;
+        const segLen = Math.hypot(qx - px, qy - py) * 1.15 + 0.4;
+        const tx = (q.x - p.x), ty = (q.y - p.y);
+        const tl = Math.hypot(tx, ty) || 1;
+        const ux = tx / tl, uy = ty / tl;
+        const u0 = ((this.cum[i] * (iw / repeat)) % iw);
+        const du = Math.min(iw - u0, Math.max(1, segLen * (iw / repeat)));
+        const nx = n.x * side, ny = n.y * side;
+        const ox = p.x + n.x * a0 * side, oy = p.y + n.y * a0 * side;
+        c.save();
+        // source px -> world: u along the tangent, v across the band
+        const su = segLen / du, sv = (a1 - a0) / vh;
+        if (!flip) c.transform(ux * su, uy * su, nx * sv, ny * sv, ox, oy);
+        else c.transform(ux * su, uy * su, -nx * sv, -ny * sv, ox + nx * (a1 - a0), oy + ny * (a1 - a0));
+        c.drawImage(img, u0, flip ? ih - v0 - vh : v0, du, vh, 0, 0, du, vh);
+        c.restore();
+      }
     }
-    return out;
+  }
+
+  /** Can a prop of radius r sit at (x,y)? Keeps it off the road and away from other props. */
+  private free(x: number, y: number, r: number, minRoad: number, roadR = r): boolean {
+    const d = this.path.closest(x, y, -1, 0).dist;
+    if (d < minRoad + roadR) return false;
+    return !this.placed.some((o) => Math.hypot(o.x - x, o.y - y) < o.r + r + 4);
+  }
+
+  private drawSprite(c: CanvasRenderingContext2D, name: string, x: number, y: number, rot = 0, scale = 1): number {
+    const img = IMG[name];
+    const info = SPRITES[name];
+    if (!img || !info) return 0;
+    const w = (info.uw ?? info.units) * scale, h = (info.uh ?? info.units) * scale;
+    shadows[name] ??= tinted(img, "#05000f", 1);
+    c.save();
+    c.translate(x + 3, y + 4); // drop shadow, light from the top-left
+    c.rotate(rot);
+    c.globalAlpha = 0.4;
+    c.drawImage(shadows[name], -w / 2, -h / 2, w, h);
+    c.restore();
+    c.save();
+    c.translate(x, y);
+    c.rotate(rot);
+    c.drawImage(img, -w / 2, -h / 2, w, h);
+    c.restore();
+    return Math.max(w, h) / 2;
+  }
+
+  /** Scatter props in a band [minRoad, minRoad+spread] from the road. */
+  private scatter(c: CanvasRenderingContext2D, r: () => number, names: string[], count: number, minRoad: number, spread: number, rotate = false): void {
+    let n = 0;
+    for (let t = 0; t < count * 60 && n < count; t++) {
+      const name = names[Math.floor(r() * names.length)];
+      const info = SPRITES[name];
+      if (!info) continue;
+      const rad = Math.max(info.uw ?? info.units, info.uh ?? info.units) / 2;
+      const x = this.minX + r() * this.w, y = this.minY + r() * this.h;
+      const d = this.path.closest(x, y, -1, 0).dist;
+      if (d > minRoad + spread + rad) continue;
+      if (!this.free(x, y, rad, minRoad)) continue;
+      this.drawSprite(c, name, x, y, rotate ? r() * Math.PI * 2 : 0);
+      this.placed.push({ x, y, r: rad });
+      n++;
+    }
+  }
+
+  /** Props along the road edge, facing the road (sprite "down" points at the track). */
+  private lineProps(c: CanvasRenderingContext2D, name: string, every: number, offset: number, sides: number[], from = 0, to = 1): void {
+    const { path } = this;
+    const info = SPRITES[name];
+    if (!info) return;
+    const rad = Math.max(info.uw ?? info.units, info.uh ?? info.units) / 2;
+    const step = Math.max(1, Math.round(every / (path.length / path.n)));
+    let k = 0;
+    for (let i = Math.floor(from * path.n); i < Math.floor(to * path.n); i += step, k++) {
+      const side = sides[k % sides.length];
+      const R = this.curv[i];
+      if (Math.sign(R) === side && Math.abs(R) < offset + rad + 30) continue; // inside tight corner
+      const p = path.pts[i], n = path.nrm[i];
+      const x = p.x + n.x * (offset + (info.uh ?? info.units) / 2) * side;
+      const y = p.y + n.y * (offset + (info.uh ?? info.units) / 2) * side;
+      if (!this.free(x, y, rad * 0.8, offset - 2, (info.uh ?? info.units) / 2 - 2)) continue;
+      const rot = Math.atan2(-n.y * side, -n.x * side) - Math.PI / 2;
+      this.drawSprite(c, name, x, y, rot);
+      this.placed.push({ x, y, r: rad * 0.8 });
+    }
   }
 
   private paint(c: CanvasRenderingContext2D): void {
@@ -155,103 +286,175 @@ export class TrackArt {
     c.translate(-this.minX, -this.minY);
     c.lineJoin = "round";
     c.lineCap = "round";
-    c.fillStyle = t.ground;
+    c.imageSmoothingEnabled = true;
+    c.fillStyle = t.void;
+    c.fillRect(this.minX, this.minY, this.w, this.h);
+    c.fillStyle = this.pattern(c, `${t.style}_ground`);
     c.fillRect(this.minX, this.minY, this.w, this.h);
 
-    if (t.style === "raceway") {
-      // mowed grass stripes
-      c.fillStyle = t.ground2;
-      for (let x = this.minX; x < this.minX + this.w; x += 56) c.fillRect(x, this.minY, 28, this.h);
-      this.strokePath(c, (R + E) * 2 + 10, "rgba(0,0,0,0.35)");
-      this.strokePath(c, (R + E) * 2, t.edgeB);
-      for (const side of [1, -1]) this.band(c, R, R + E, side, (i) => (Math.floor(i / 3) % 2 ? t.edgeA : null));
-      this.strokePath(c, R * 2, t.road);
-      this.grain(c, r, "rgba(255,255,255,0.06)", "rgba(0,0,0,0.18)");
-      // props: tyre stacks + pixel trees
-      for (const s of this.spots(r, 26, R + E + 10, 30)) this.tyres(c, s.x, s.y, r);
-      for (const s of this.spots(r, 60, R + E + 50, 140)) this.tree(c, s.x, s.y, 7 + r() * 6);
-    } else if (t.style === "neon") {
-      // synthwave grid
-      c.strokeStyle = t.ground2;
-      c.lineWidth = 1.6;
-      c.lineCap = "butt";
-      for (let x = Math.floor(this.minX / 40) * 40; x < this.minX + this.w; x += 40) {
-        c.beginPath(); c.moveTo(x, this.minY); c.lineTo(x, this.minY + this.h); c.stroke();
-      }
-      for (let y = Math.floor(this.minY / 40) * 40; y < this.minY + this.h; y += 40) {
-        c.beginPath(); c.moveTo(this.minX, y); c.lineTo(this.minX + this.w, y); c.stroke();
-      }
-      c.lineCap = "round";
-      for (const s of this.spots(r, 40, R + E + 45, 160)) this.building(c, s.x, s.y, r);
-      this.strokePath(c, (R + E) * 2, "#05030c");
-      this.strokePath(c, R * 2, t.road);
-      // neon barriers: cyan on one side, magenta on the other
-      for (const [side, col] of [[1, t.edgeA], [-1, t.edgeB]] as const) {
-        this.trace(c, R + 3, side);
-        c.strokeStyle = col + "55";
-        c.lineWidth = 7;
-        c.stroke();
-        c.strokeStyle = col;
-        c.lineWidth = 2.4;
-        c.stroke();
-      }
-      // dashed centre line
-      this.trace(c);
-      c.setLineDash([10, 16]);
-      c.strokeStyle = "rgba(255,211,25,0.45)";
-      c.lineWidth = 2;
-      c.stroke();
-      c.setLineDash([]);
-    } else {
-      // canyon: plateau dither, then a cliff wall dropping down to the road
-      for (let i = 0; i < 2600; i++) {
-        c.fillStyle = r() < 0.5 ? t.ground2 : "rgba(255,190,140,0.18)";
-        c.fillRect(this.minX + r() * this.w, this.minY + r() * this.h, 3, 3);
-      }
-      for (const s of this.spots(r, 30, R + E + 22, 140)) this.rock(c, s.x, s.y, 5 + r() * 9, r);
-      for (const s of this.spots(r, 26, R + E + 30, 140)) this.cactus(c, s.x, s.y);
-      this.strokePath(c, (R + E) * 2 + 8, "#f08a5d"); // sunlit rim
-      this.strokePath(c, (R + E) * 2, t.edgeA); // cliff face
-      for (const side of [1, -1]) this.band(c, R, R + E, side, (i) => ((i * 7 + side * 3) % 5 < 2 ? t.edgeB : null));
-      this.strokePath(c, R * 2, t.road);
-      for (const side of [1, -1]) {
-        this.trace(c, R - 4, side);
-        c.strokeStyle = "rgba(92,29,51,0.35)"; // wall shadow on the road
-        c.lineWidth = 8;
-        c.stroke();
-      }
-      this.grain(c, r, "rgba(255,255,255,0.08)", "rgba(120,40,20,0.2)");
-    }
+    if (t.style === "raceway") this.paintNightGP(c, r, R, E);
+    else if (t.style === "neon") this.paintNeon(c, r, R, E);
+    else this.paintCanyon(c, r, R, E);
 
     this.startLine(c);
     c.restore();
   }
 
-  private grain(c: CanvasRenderingContext2D, r: () => number, light: string, dark: string): void {
-    const { path, def } = this;
-    for (let i = 0; i < 1600; i++) {
-      const k = Math.floor(r() * path.n);
-      const p = path.pts[k];
-      const n = path.nrm[k];
-      const s = (r() * 2 - 1) * (def.roadHalf - 3);
-      c.fillStyle = r() < 0.5 ? light : dark;
-      c.fillRect(p.x + n.x * s, p.y + n.y * s, 2.6, 2.6);
+  private paintNightGP(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
+    const t = this.def.theme;
+    // pine forest (procedural, moonlit) far from the track
+    for (let i = 0; i < 520; i++) {
+      const x = this.minX + r() * this.w, y = this.minY + r() * this.h;
+      const d = this.path.closest(x, y, -1, 0).dist;
+      if (d < R + E + 120) continue;
+      const s = 6 + r() * 7;
+      c.fillStyle = "rgba(0,0,10,0.35)";
+      c.beginPath(); c.arc(x + 3, y + 4, s, 0, Math.PI * 2); c.fill();
+      c.fillStyle = r() < 0.5 ? "#0f2a33" : "#123341";
+      c.beginPath(); c.moveTo(x, y - s * 1.2); c.lineTo(x + s, y + s * 0.8); c.lineTo(x - s, y + s * 0.8); c.closePath(); c.fill();
+      c.fillStyle = "#1d4a55";
+      c.beginPath(); c.moveTo(x, y - s * 1.2); c.lineTo(x + s * 0.45, y); c.lineTo(x - s * 0.2, y); c.closePath(); c.fill();
+    }
+    // grandstands + garages on the start straight, facing the track
+    this.lineProps(c, "raceway_garage", 38, R + E + 26, [this.outward], 0.02, 0.12);
+    this.lineProps(c, "raceway_stand_big", 140, R + E + 30, [-this.outward], 0.0, 0.1);
+    this.lineProps(c, "raceway_stand", 400, R + E + 30, [this.outward, -this.outward], 0.3, 0.9);
+    // tyre walls on the outside of corners
+    const { path } = this;
+    for (let i = 0; i < path.n; i += 4) {
+      const Rc = this.curv[i];
+      if (Math.abs(Rc) > 160 || r() < 0.55) continue;
+      const side = -Math.sign(Rc);
+      const p = path.pts[i], n = path.nrm[i];
+      const off = R + E + 14;
+      const x = p.x + n.x * off * side, y = p.y + n.y * off * side;
+      if (!this.free(x, y, 10, R + E + 4)) continue;
+      const rot = Math.atan2(path.nrm[i].y, path.nrm[i].x) + Math.PI / 2;
+      this.drawSprite(c, "raceway_tyres_wall", x, y, rot);
+      this.placed.push({ x, y, r: 12 });
+    }
+    this.scatter(c, r, ["raceway_tyres", "raceway_tyres_ring"], 22, R + E + 10, 40);
+
+    // run-off shadow, kerbs, asphalt, edge lines
+    this.strokePath(c, (R + E) * 2 + 16, "rgba(4,2,16,0.45)");
+    this.strokePath(c, (R + E) * 2, t.edgeB);
+    for (const side of [1, -1]) this.band(c, R, R + E, side, (i) => (Math.floor(i / 3) % 2 ? t.edgeA : null));
+    this.strokePath(c, R * 2, this.pattern(c, "raceway_road"));
+    for (const side of [1, -1]) {
+      this.trace(c, R - 4, side);
+      c.strokeStyle = "rgba(220,225,255,0.55)";
+      c.lineWidth = 1.6;
+      c.stroke();
+    }
+    // floodlight pools
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    const step = Math.round(210 / (path.length / path.n));
+    for (let i = 0, k = 0; i < path.n; i += step, k++) {
+      const side = k % 2 ? 1 : -1;
+      const p = path.pts[i], n = path.nrm[i];
+      const x = p.x + n.x * (R + E + 22) * side, y = p.y + n.y * (R + E + 22) * side;
+      const g = c.createRadialGradient(x, y, 0, x, y, 120);
+      g.addColorStop(0, "rgba(150,190,255,0.22)");
+      g.addColorStop(1, "rgba(150,190,255,0)");
+      c.fillStyle = g;
+      c.beginPath(); c.arc(x, y, 120, 0, Math.PI * 2); c.fill();
+    }
+    c.restore();
+    for (let i = 0, k = 0; i < path.n; i += step, k++) {
+      const side = k % 2 ? 1 : -1;
+      const p = path.pts[i], n = path.nrm[i];
+      const x = p.x + n.x * (R + E + 22) * side, y = p.y + n.y * (R + E + 22) * side;
+      c.fillStyle = "#0a0614"; c.fillRect(x - 3, y - 3, 6, 6);
+      c.fillStyle = "#dff4ff"; c.fillRect(x - 2, y - 2, 4, 4);
+    }
+  }
+
+  private paintNeon(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
+    // darken the city a little so the road reads first
+    c.fillStyle = "rgba(8,3,24,0.35)";
+    c.fillRect(this.minX, this.minY, this.w, this.h);
+    this.scatter(c, r, ["neon_building"], 14, R + E + 70, 180);
+    this.scatter(c, r, ["neon_billboard", "neon_tower", "neon_ac"], 26, R + E + 26, 90);
+    this.scatter(c, r, ["neon_holo"], 14, R + E + 12, 40);
+    // road: the barrier strip (rails + lanes) mapped along the path, one half per side
+    this.strokePath(c, (R + E) * 2 + 14, "rgba(2,0,10,0.6)");
+    const img = IMG["neon_barrier"];
+    const half = R + E;
+    if (img) {
+      const repeat = ((half * 2) * img.width) / img.height;
+      // top half of the strip -> left side, bottom half -> right side (flipped so rails sit outside)
+      this.stripHalf(c, img, half, repeat);
+    } else {
+      this.strokePath(c, half * 2, "#111");
+    }
+    this.lineProps(c, "neon_lamp", 170, R + E + 2, [1, -1]);
+  }
+
+  /** Maps the full-width road strip: its centre line on the path, rails on both edges. */
+  private stripHalf(c: CanvasRenderingContext2D, img: HTMLImageElement, half: number, repeat: number): void {
+    // draw two half strips: from the centre outward on each side
+    const ih = img.height;
+    const top = document.createElement("canvas");
+    top.width = img.width; top.height = Math.floor(ih / 2);
+    top.getContext("2d")!.drawImage(img, 0, 0, img.width, top.height, 0, 0, img.width, top.height);
+    const bot = document.createElement("canvas");
+    bot.width = img.width; bot.height = Math.ceil(ih / 2);
+    bot.getContext("2d")!.drawImage(img, 0, Math.floor(ih / 2), img.width, bot.height, 0, 0, img.width, bot.height);
+    // side +1: bottom half, top edge at the centre; side -1: top half flipped so its top rail is outside
+    this.stripBand(c, bot, 0, half, 1, false, repeat, 2);
+    this.stripBand(c, top, 0, half, -1, true, repeat, 2);
+  }
+
+  private paintCanyon(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
+    const W = 26;
+    // props on the plateau first (ravines and road paint over anything too close)
+    this.scatter(c, r, ["canyon_rocks", "canyon_boulder"], 26, R + E + W * 2 + 6, 120, true);
+    this.scatter(c, r, ["canyon_cactus", "canyon_prickly", "canyon_tumbleweed"], 40, R + E + W * 2 + 6, 140);
+    const cliff = IMG["canyon_cliff"];
+    if (cliff) {
+      const repeat = (W * cliff.width) / cliff.height;
+      for (const side of [1, -1]) {
+        this.stripBand(c, cliff, R + E, R + E + W, side, false, repeat); // rim -> drop -> dark
+        this.stripBand(c, cliff, R + E + W, R + E + W * 2, side, true, repeat); // dark -> far wall -> plateau
+      }
+    }
+    // rocky rim (slow zone) + dirt road + wall shadows
+    const t = this.def.theme;
+    this.strokePath(c, (R + E) * 2 + 4, "#2a0f2e");
+    this.strokePath(c, (R + E) * 2, t.edgeA);
+    for (const side of [1, -1]) this.band(c, R, R + E, side, (i) => ((i * 7 + side * 3) % 5 < 2 ? "#8a3348" : null));
+    this.strokePath(c, R * 2, this.pattern(c, "canyon_road"));
+    for (const side of [1, -1]) {
+      this.trace(c, R - 4, side);
+      c.strokeStyle = "rgba(60,12,50,0.35)";
+      c.lineWidth = 8;
+      c.stroke();
+    }
+    // fences on the outside of the bigger corners
+    const { path } = this;
+    for (let i = 0; i < path.n; i += 11) {
+      const Rc = this.curv[i];
+      if (Math.abs(Rc) > 260) continue;
+      const side = -Math.sign(Rc);
+      const p = path.pts[i], n = path.nrm[i];
+      const off = R + E - 3;
+      const x = p.x + n.x * off * side, y = p.y + n.y * off * side;
+      const rot = Math.atan2(path.nrm[i].y, path.nrm[i].x) + Math.PI / 2;
+      this.drawSprite(c, "canyon_fence", x, y, rot, 0.6);
     }
   }
 
   private startLine(c: CanvasRenderingContext2D): void {
     const { path, def } = this;
-    const p0 = path.pts[0];
-    const n0 = path.nrm[0];
-    const tx = n0.y;
-    const ty = -n0.x;
+    const p0 = path.pts[0], n0 = path.nrm[0];
+    const tx = n0.y, ty = -n0.x;
     const cols = 8;
     const sq = (def.roadHalf * 2) / cols;
     for (let row = 0; row < 2; row++) {
       for (let col = 0; col < cols; col++) {
         c.fillStyle = (row + col) % 2 === 0 ? "#f4f0ff" : "#14081f";
-        const s0 = -def.roadHalf + col * sq;
-        const t0 = (row - 1) * sq;
+        const s0 = -def.roadHalf + col * sq, t0 = (row - 1) * sq;
         const pt = (s: number, t: number) => [p0.x + n0.x * s + tx * t, p0.y + n0.y * s + ty * t] as const;
         c.beginPath();
         c.moveTo(...pt(s0, t0));
@@ -263,87 +466,44 @@ export class TrackArt {
       }
     }
   }
+}
 
-  // ---- props ----
+// ---------------------------------------------------------------- car sprites
 
-  private tyres(c: CanvasRenderingContext2D, x: number, y: number, r: () => number): void {
-    const n = 2 + Math.floor(r() * 3);
-    for (let i = 0; i < n; i++) {
-      const tx = x + i * 7;
-      c.fillStyle = "#0e0a14";
-      c.beginPath(); c.arc(tx, y, 4, 0, Math.PI * 2); c.fill();
-      c.fillStyle = i % 2 ? "#ff2a6d" : "#f4f0ff";
-      c.beginPath(); c.arc(tx, y, 1.6, 0, Math.PI * 2); c.fill();
-    }
-  }
+let carSheets: { body: HTMLCanvasElement; ghost: HTMLCanvasElement; shadow: HTMLCanvasElement } | null = null;
 
-  private tree(c: CanvasRenderingContext2D, x: number, y: number, rad: number): void {
-    c.fillStyle = "rgba(0,0,0,0.3)";
-    c.beginPath(); c.arc(x + 3, y + 3, rad, 0, Math.PI * 2); c.fill();
-    c.fillStyle = "#0f4d33";
-    c.beginPath(); c.arc(x, y, rad, 0, Math.PI * 2); c.fill();
-    c.fillStyle = "#2fa86a";
-    c.beginPath(); c.arc(x - rad * 0.3, y - rad * 0.3, rad * 0.55, 0, Math.PI * 2); c.fill();
-  }
+function tinted(src: Img, color: string, alpha: number): HTMLCanvasElement {
+  const cv = document.createElement("canvas");
+  cv.width = src.width;
+  cv.height = src.height;
+  const c = cv.getContext("2d")!;
+  c.drawImage(src, 0, 0);
+  c.globalCompositeOperation = "source-atop";
+  c.globalAlpha = alpha;
+  c.fillStyle = color;
+  c.fillRect(0, 0, cv.width, cv.height);
+  return cv;
+}
 
-  private building(c: CanvasRenderingContext2D, x: number, y: number, r: () => number): void {
-    const w = 24 + r() * 40;
-    const h = 24 + r() * 40;
-    const neon = r() < 0.5 ? "#05d9e8" : "#ff2a6d";
-    c.fillStyle = "rgba(0,0,0,0.45)";
-    c.fillRect(x - w / 2 + 6, y - h / 2 + 6, w, h);
-    c.fillStyle = "#1c0f44";
-    c.fillRect(x - w / 2, y - h / 2, w, h);
-    c.strokeStyle = neon;
-    c.lineWidth = 2;
-    c.strokeRect(x - w / 2, y - h / 2, w, h);
-    for (let wx = x - w / 2 + 5; wx < x + w / 2 - 5; wx += 7) {
-      for (let wy = y - h / 2 + 5; wy < y + h / 2 - 5; wy += 7) {
-        if (r() < 0.35) {
-          c.fillStyle = r() < 0.6 ? "#ffd319" : neon;
-          c.fillRect(wx, wy, 3, 3);
-        }
-      }
-    }
-  }
-
-  private rock(c: CanvasRenderingContext2D, x: number, y: number, rad: number, r: () => number): void {
-    const pts: [number, number][] = [];
-    const k = 6;
-    for (let i = 0; i < k; i++) {
-      const a = (i / k) * Math.PI * 2;
-      const rr = rad * (0.7 + r() * 0.4);
-      pts.push([x + Math.cos(a) * rr, y + Math.sin(a) * rr]);
-    }
-    c.fillStyle = "rgba(60,15,30,0.4)";
-    c.beginPath(); pts.forEach(([px, py], i) => (i ? c.lineTo(px + 3, py + 3) : c.moveTo(px + 3, py + 3))); c.fill();
-    c.fillStyle = "#7d2f2a";
-    c.beginPath(); pts.forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py))); c.fill();
-    c.fillStyle = "#b5503a";
-    c.beginPath(); c.arc(x - rad * 0.25, y - rad * 0.25, rad * 0.45, 0, Math.PI * 2); c.fill();
-  }
-
-  private cactus(c: CanvasRenderingContext2D, x: number, y: number): void {
-    c.fillStyle = "rgba(60,15,30,0.35)";
-    c.fillRect(x - 2 + 3, y - 8 + 3, 5, 16);
-    c.fillStyle = "#2f8a4c";
-    c.fillRect(x - 2, y - 8, 5, 16);
-    c.fillRect(x - 7, y - 4, 5, 3);
-    c.fillRect(x - 7, y - 8, 3, 5);
-    c.fillRect(x + 3, y, 5, 3);
-    c.fillRect(x + 6, y - 4, 3, 5);
-  }
+export function prepareCar(skin: "pearl" | "gunmetal"): void {
+  const img = IMG[`car_${skin}`];
+  if (!img) return;
+  const body = document.createElement("canvas");
+  body.width = img.width;
+  body.height = img.height;
+  body.getContext("2d")!.drawImage(img, 0, 0);
+  carSheets = { body, ghost: tinted(img, "#05d9e8", 0.65), shadow: tinted(img, "#05000f", 1) };
 }
 
 // ---------------------------------------------------------------- renderer
 
 export class Renderer {
   ctx: CanvasRenderingContext2D;
-  W = 0; // low-res canvas size
+  W = 0;
   H = 0;
   private dust: Dust[] = [];
   private stars: [number, number, number][] = [];
-  private sun: HTMLCanvasElement | null = null;
+  private accent = [5, 217, 232];
 
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext("2d", { alpha: false })!;
@@ -353,14 +513,13 @@ export class Renderer {
   resize(): void {
     const cssW = window.innerWidth;
     const cssH = window.innerHeight;
-    const scale = cssW / (VIEW_UNITS * S); // css px per low-res pixel
+    const scale = cssW / (VIEW_UNITS * S);
     this.W = Math.round(cssW / scale);
     this.H = Math.round(cssH / scale);
     this.canvas.width = this.W;
     this.canvas.height = this.H;
     const r = rng(42);
-    this.stars = Array.from({ length: 60 }, () => [r(), r(), r()]);
-    this.sun = null;
+    this.stars = Array.from({ length: 90 }, () => [r(), r(), r()]);
   }
 
   addDust(x: number, y: number, heading: number, color: string): void {
@@ -378,9 +537,8 @@ export class Renderer {
     const c = this.ctx;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = false;
-    c.fillStyle = art.def.theme.ground;
+    c.fillStyle = art.def.theme.void;
     c.fillRect(0, 0, this.W, this.H);
-    // whole-pixel camera so the texture never shimmers
     const ox = Math.round(this.W / 2 - cam.x * S);
     const oy = Math.round(this.H / 2 - cam.y * S);
     c.drawImage(art.live, ox + Math.round(art.minX * S), oy + Math.round(art.minY * S));
@@ -402,162 +560,132 @@ export class Renderer {
       c.fillRect(d.x - s / 2, d.y - s / 2, s, s);
     }
     c.globalAlpha = 1;
-    for (const car of cars) drawCar(c, car);
     c.setTransform(1, 0, 0, 1, 0, 0);
+    for (const car of cars) this.drawCar(car, ox, oy);
   }
 
-  /** Animated synthwave backdrop for the menu. */
-  drawSynthwave(time: number): void {
+  private drawCar(car: CarDraw, ox: number, oy: number): void {
+    const c = this.ctx;
+    const p = car.pose;
+    const sx = Math.round(ox + p.x * S), sy = Math.round(oy + p.y * S);
+    if (!carSheets) return;
+    const { frames, cols, cell } = CAR;
+    let a = p.heading % (Math.PI * 2);
+    if (a < 0) a += Math.PI * 2;
+    const f = Math.round((a / (Math.PI * 2)) * frames) % frames;
+    const fx = (f % cols) * cell, fy = Math.floor(f / cols) * cell;
+    const half = Math.floor(cell / 2);
+    if (car.ghost) {
+      c.globalAlpha = 0.45;
+      c.drawImage(carSheets.ghost, fx, fy, cell, cell, sx - half, sy - half, cell, cell);
+      c.globalAlpha = 1;
+      return;
+    }
+    c.globalAlpha = 0.4;
+    c.drawImage(carSheets.shadow, fx, fy, cell, cell, sx - half + 2, sy - half + 3, cell, cell);
+    c.globalAlpha = 1;
+    c.drawImage(carSheets.body, fx, fy, cell, cell, sx - half, sy - half, cell, cell);
+    // Bitmoji driver in the cockpit, kept upright
+    if (car.face) {
+      const [kx, ky] = CAR.cockpit;
+      const cos = Math.cos(p.heading), sin = Math.sin(p.heading);
+      const hx = sx + (kx * cos - ky * sin) * S;
+      const hy = sy + (kx * sin + ky * cos) * S;
+      const rad = 4.6;
+      c.save();
+      c.beginPath();
+      c.arc(hx, hy, rad + 1, 0, Math.PI * 2);
+      c.fillStyle = "#05010f";
+      c.fill();
+      c.beginPath();
+      c.arc(hx, hy, rad, 0, Math.PI * 2);
+      c.fillStyle = "#f4f0ff";
+      c.fill();
+      c.clip();
+      c.imageSmoothingEnabled = true;
+      c.drawImage(car.face, hx - rad * 1.15, hy - rad * 1.1, rad * 2.3, rad * 2.3);
+      c.restore();
+    }
+  }
+
+  /** Menu backdrop: dark purple sky with twinkling stars over a scrolling perspective grid. */
+  drawMenuBg(time: number, accentHex: string): void {
     const c = this.ctx;
     const { W, H } = this;
+    // ease the accent colour toward the selected track's
+    const target = [1, 3, 5].map((i) => parseInt(accentHex.slice(i, i + 2), 16));
+    this.accent = this.accent.map((v, i) => v + (target[i] - v) * 0.08);
+    const [ar, ag, ab] = this.accent.map(Math.round);
+    const acc = (a: number) => `rgba(${ar},${ag},${ab},${a})`;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = false;
-    const horizon = Math.round(H * 0.5);
-
+    const horizon = Math.round(H * 0.56);
     const sky = c.createLinearGradient(0, 0, 0, horizon);
-    sky.addColorStop(0, "#0b0420");
-    sky.addColorStop(0.6, "#2b0b5c");
-    sky.addColorStop(1, "#b0207a");
+    sky.addColorStop(0, "#07021a");
+    sky.addColorStop(0.75, "#1a0838");
+    sky.addColorStop(1, "#2c0d55");
     c.fillStyle = sky;
     c.fillRect(0, 0, W, horizon);
     for (const [sx, sy, b] of this.stars) {
-      c.fillStyle = b > 0.8 ? "#ffd319" : "#f4f0ff";
-      c.globalAlpha = 0.4 + 0.6 * Math.abs(Math.sin(time * (0.5 + b) + sx * 10));
-      c.fillRect(Math.floor(sx * W), Math.floor(sy * horizon * 0.8), 1, 1);
+      c.globalAlpha = 0.25 + 0.75 * Math.abs(Math.sin(time * (0.4 + b * 1.4) + sx * 20));
+      c.fillStyle = b > 0.85 ? acc(1) : "#f4f0ff";
+      const s = b > 0.92 ? 2 : 1;
+      c.fillRect(Math.floor(sx * W), Math.floor(sy * horizon * 0.95), s, s);
     }
     c.globalAlpha = 1;
-
-    // striped sun
-    const R = Math.round(W * 0.3);
-    if (!this.sun) {
-      const s = document.createElement("canvas");
-      s.width = R * 2;
-      s.height = R * 2;
-      const sc = s.getContext("2d")!;
-      const g = sc.createLinearGradient(0, 0, 0, R * 2);
-      g.addColorStop(0, "#ffd319");
-      g.addColorStop(0.55, "#ff7a3d");
-      g.addColorStop(1, "#ff2a6d");
-      sc.fillStyle = g;
-      sc.beginPath();
-      sc.arc(R, R, R, 0, Math.PI * 2);
-      sc.fill();
-      sc.globalCompositeOperation = "destination-out";
-      for (let k = 0; k < 7; k++) {
-        const y = R + k * k * 0.9 + k * 5;
-        sc.fillRect(0, y, R * 2, 1 + k * 0.6);
-      }
-      this.sun = s;
-    }
-    c.save();
-    c.beginPath();
-    c.rect(0, 0, W, horizon);
-    c.clip();
-    c.drawImage(this.sun, Math.round(W / 2 - R), horizon - R - Math.round(R * 0.15));
-    c.restore();
-
-    // mountains
-    c.fillStyle = "#1a0838";
-    c.strokeStyle = "#ff2a6d";
-    c.lineWidth = 1;
-    c.beginPath();
-    c.moveTo(0, horizon);
-    const peaks = [0, 0.12, 0.22, 0.3, 0.4, 0.62, 0.72, 0.8, 0.9, 1];
-    const hts = [0.08, 0.2, 0.1, 0.16, 0.04, 0.05, 0.18, 0.09, 0.22, 0.1];
-    peaks.forEach((p, i) => c.lineTo(Math.round(p * W), Math.round(horizon - hts[i] * H * 0.35)));
-    c.lineTo(W, horizon);
-    c.closePath();
-    c.fill();
-    c.stroke();
-
-    // floor + perspective grid scrolling toward the viewer
-    c.fillStyle = "#12062b";
+    // glow on the horizon
+    const glow = c.createLinearGradient(0, horizon - 40, 0, horizon + 10);
+    glow.addColorStop(0, acc(0));
+    glow.addColorStop(1, acc(0.35));
+    c.fillStyle = glow;
+    c.fillRect(0, horizon - 40, W, 50);
+    // floor + grid
+    const floor = c.createLinearGradient(0, horizon, 0, H);
+    floor.addColorStop(0, "#1a0838");
+    floor.addColorStop(1, "#0b0320");
+    c.fillStyle = floor;
     c.fillRect(0, horizon, W, H - horizon);
-    c.strokeStyle = "#ff2a6d";
+    c.strokeStyle = acc(1);
     c.lineWidth = 1;
-    const phase = (time * 0.6) % 1;
-    for (let i = 0; i < 14; i++) {
-      const f = Math.pow((i + phase) / 14, 2.2);
+    const phase = (time * 0.5) % 1;
+    for (let i = 0; i < 16; i++) {
+      const f = Math.pow((i + phase) / 16, 2.2);
       const y = Math.round(horizon + f * (H - horizon)) + 0.5;
-      c.globalAlpha = 0.25 + f * 0.75;
+      c.globalAlpha = 0.15 + f * 0.75;
       c.beginPath(); c.moveTo(0, y); c.lineTo(W, y); c.stroke();
     }
-    c.globalAlpha = 0.8;
-    for (let i = -12; i <= 12; i++) {
+    c.globalAlpha = 0.55;
+    for (let i = -14; i <= 14; i++) {
       c.beginPath();
-      c.moveTo(W / 2 + i * 4, horizon);
-      c.lineTo(W / 2 + i * W * 0.22, H);
+      c.moveTo(W / 2 + i * 5, horizon);
+      c.lineTo(W / 2 + i * W * 0.2, H);
       c.stroke();
     }
     c.globalAlpha = 1;
-    c.fillStyle = "#05d9e8";
+    c.fillStyle = acc(0.9);
     c.fillRect(0, horizon, W, 1);
   }
 }
 
-// ---------------------------------------------------------------- car + minimap
-
-export function drawCar(c: CanvasRenderingContext2D, car: CarDraw): void {
-  const p = car.pose;
-  c.save();
-  c.globalAlpha = car.alpha;
-  c.translate(p.x, p.y);
-  c.rotate(p.heading);
-  c.scale(1.3, 1.3);
-  c.fillStyle = "rgba(0,0,0,0.35)";
-  c.fillRect(-10 + 2, -6 + 2, 22, 12);
-  c.fillStyle = "#05010f"; // outline so the car pops on every track
-  c.fillRect(-10, -4.5, 18, 9);
-  c.fillRect(6, -3.5, 7, 7);
-  c.fillRect(10, -6.5, 4.5, 13);
-  c.fillRect(-13, -7, 5, 14);
-  c.fillStyle = "#0e0a14"; // wheels
-  for (const [wx, wy] of [[-6, -6], [-6, 6], [6, -5.5], [6, 5.5]]) c.fillRect(wx - 3, wy - 2, 6, 4);
-  c.fillStyle = car.body;
-  c.fillRect(-9, -3.5, 16, 7); // body
-  c.fillRect(7, -2.5, 5, 5); // nose
-  c.fillRect(11, -5.5, 2.5, 11); // front wing
-  c.fillStyle = car.stripe;
-  c.fillRect(-12, -6, 3, 12); // rear wing
-  c.fillRect(-2, -1, 14, 2); // racing stripe
-  if (car.face) {
-    c.save();
-    c.rotate(-p.heading); // keep the Bitmoji upright
-    c.beginPath();
-    c.arc(0, 0, 5, 0, Math.PI * 2);
-    c.fillStyle = "#f4f0ff";
-    c.fill();
-    c.clip();
-    c.drawImage(car.face, -5.5, -5.5, 11, 11);
-    c.restore();
-  } else {
-    c.fillStyle = "#ffd319"; // helmet
-    c.fillRect(-4, -2.5, 5, 5);
-    c.fillStyle = "#14081f";
-    c.fillRect(0, -2, 1.5, 4);
-  }
-  c.restore();
-}
-
-/** Small neon outline of a track for the menu card. */
+/** Neon outline of a track for its menu card. */
 export function drawMinimap(canvas: HTMLCanvasElement, path: TrackPath, color: string, locked: boolean): void {
   const c = canvas.getContext("2d")!;
-  const W = (canvas.width = Math.round((canvas.clientWidth || 200) / 2));
-  const H = (canvas.height = Math.round((canvas.clientHeight || 110) / 2));
+  const W = (canvas.width = Math.round((canvas.clientWidth || 260) / 2));
+  const H = (canvas.height = Math.round((canvas.clientHeight || 140) / 2));
   c.imageSmoothingEnabled = false;
   c.clearRect(0, 0, W, H);
   const b = path.bounds();
-  const k = Math.min((W - 10) / b.w, (H - 10) / b.h);
+  const k = Math.min((W - 12) / b.w, (H - 12) / b.h);
   const tx = (x: number) => W / 2 + (x - b.cx) * k;
   const ty = (y: number) => H / 2 + (y - b.cy) * k;
   c.beginPath();
   path.pts.forEach((p, i) => (i ? c.lineTo(tx(p.x), ty(p.y)) : c.moveTo(tx(p.x), ty(p.y))));
   c.closePath();
   c.lineJoin = "round";
-  c.strokeStyle = locked ? "#3a2a5c" : color + "55";
-  c.lineWidth = 5;
+  c.strokeStyle = locked ? "#2a1f45" : color + "44";
+  c.lineWidth = 7;
   c.stroke();
-  c.strokeStyle = locked ? "#5a4a7c" : color;
+  c.strokeStyle = locked ? "#4a3f6c" : color;
   c.lineWidth = 2;
   c.stroke();
   if (!locked) {

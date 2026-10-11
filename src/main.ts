@@ -1,40 +1,57 @@
-// main.ts — game flow: menu -> countdown -> race -> results.
-// Car always accelerates; hold the LEFT half of the screen to steer left, RIGHT half to steer right.
+// main.ts — Pocket Racer game flow: home (track cards) -> countdown -> race -> results.
+// The car always accelerates; hold the LEFT half of the screen to steer left, RIGHT half to steer right.
 import "@fontsource/press-start-2p/latin-400.css";
 import "@fontsource/vt323/latin-400.css";
 import "./style.css";
 import { TrackPath, CarState, LapTracker, stepCar } from "./track";
-import { TRACKS, DEFAULT_TUNING, KPH_SCALE, TrackDef } from "./tracks";
-import { Renderer, TrackArt, Camera, CarPose, CarDraw, drawMinimap } from "./render";
+import { TRACKS, DEFAULT_TUNING, KPH_SCALE, CAR_SKIN, START_BEHIND, TrackDef } from "./tracks";
+import { Renderer, TrackArt, Camera, CarPose, CarDraw, drawMinimap, prepareCar } from "./render";
+import { loadSprites } from "./sprites";
+import { Gauge } from "./gauge";
 import * as snap from "./snap";
 import * as sfx from "./audio";
-import { Gauge } from "./gauge";
-
-// ---------- setup ----------
 
 type State = "menu" | "countdown" | "racing" | "paused" | "results";
+type Medal = "gold" | "silver" | "bronze";
 const STEP = 1 / 120; // fixed physics step
 const GHOST_HZ = 30;
-const DUST: Record<string, string> = { raceway: "#d8f5d0", neon: "#ffd319", canyon: "#f2b27a" };
+const DUST: Record<string, string> = { raceway: "#c8d8ff", neon: "#ffd319", canyon: "#f2b27a" };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
-// dev: ?inset=120 simulates Snapchat's top overlay
-const devInset = new URLSearchParams(location.search).get("inset");
-if (devInset) document.documentElement.style.setProperty("--dev-inset", devInset + "px");
+const params = new URLSearchParams(location.search);
+if (params.get("inset")) document.documentElement.style.setProperty("--dev-inset", params.get("inset") + "px");
+const autopilot = params.has("autopilot"); // dev: drives the car (testing + preview video)
 
 const renderer = new Renderer($<HTMLCanvasElement>("game"));
+const gauge = new Gauge($<HTMLCanvasElement>("gauge"));
 const paths = TRACKS.map((t) => new TrackPath(t.points, 6));
 const arts: (TrackArt | null)[] = TRACKS.map(() => null);
 const art = (i: number) => (arts[i] ??= new TrackArt(TRACKS[i], paths[i]));
+// dev: export a whole track texture for inspection (used by the screenshot tests)
+if (params.has("dev")) (window as unknown as { __map: (i: number) => string }).__map = (i) => art(i).clean.toDataURL();
+
+// ---------- persistent progress ----------
 
 interface Progress {
   pbs: { [trackId: string]: number };
   champBest: number; // best submitted championship total (ms), 0 = none
 }
 let progress: Progress = { pbs: {}, champBest: 0 };
-const ghosts: { [trackId: string]: number[] } = {}; // flat [x,y,h*1000, ...] at GHOST_HZ
+const ghosts: { [trackId: string]: number[] } = {}; // flat [x*10, y*10, heading*1000] at GHOST_HZ
 let face: HTMLImageElement | null = null;
+
+async function loadAll(): Promise<void> {
+  progress = await snap.load<Progress>("progress", progress);
+  progress.pbs ??= {};
+  progress.champBest ??= 0;
+  for (const t of TRACKS) {
+    const g = await snap.load<number[] | null>("ghost_" + t.id, null);
+    if (Array.isArray(g)) ghosts[t.id] = g;
+  }
+}
+const saveProgress = () => void snap.save("progress", progress);
+
+// ---------- game state ----------
 
 let state: State = "menu";
 let trackIdx = 0;
@@ -50,30 +67,21 @@ let cam: Camera = { x: 0, y: 0 };
 let recording: number[] = [];
 let recordClock = 0;
 let lastSkid: { l: [number, number]; r: [number, number] } | null = null;
+let pausedFrom: State = "racing";
 const pointers = new Map<number, number>(); // pointerId -> -1 left / +1 right
-
-// ---------- persistence ----------
-
-async function loadAll(): Promise<void> {
-  progress = await snap.load<Progress>("progress", progress);
-  progress.pbs ??= {};
-  progress.champBest ??= 0;
-  for (const t of TRACKS) {
-    const g = await snap.load<number[] | null>("ghost_" + t.id, null);
-    if (Array.isArray(g)) ghosts[t.id] = g;
-  }
-}
-
-function saveProgress(): void {
-  void snap.save("progress", progress);
-}
 
 // ---------- helpers ----------
 
-const fmt = (ms: number) => (ms / 1000).toFixed(3);
-const signed = (ms: number) => (ms <= 0 ? "-" : "+") + fmt(Math.abs(ms));
+/** 11452 -> "0:11.45" */
+function fmt(ms: number): string {
+  const cs = Math.floor(Math.max(0, ms) / 10);
+  const m = Math.floor(cs / 6000);
+  const s = Math.floor((cs % 6000) / 100);
+  return `${m}:${String(s).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
+}
+const signed = (sec: number) => (sec <= 0 ? "-" : "+") + Math.abs(sec).toFixed(2);
 
-function medalFor(t: TrackDef, ms: number | undefined): "gold" | "silver" | "bronze" | null {
+function medalFor(t: TrackDef, ms: number | undefined): Medal | null {
   if (!ms) return null;
   if (ms <= t.medals.gold) return "gold";
   if (ms <= t.medals.silver) return "silver";
@@ -82,7 +90,7 @@ function medalFor(t: TrackDef, ms: number | undefined): "gold" | "silver" | "bro
 }
 
 function unlocked(i: number): boolean {
-  if (i === 0) return true;
+  if (i <= 0) return true;
   const prev = TRACKS[i - 1];
   return medalFor(prev, progress.pbs[prev.id]) !== null;
 }
@@ -97,97 +105,218 @@ function championshipTotal(): number | null {
   return sum;
 }
 
+const tracksDone = () => TRACKS.filter((t) => progress.pbs[t.id]).length;
+
+// ---------- screens + transitions ----------
+
+const SCREENS = ["menu", "hud", "pause", "results"] as const;
+type ScreenId = (typeof SCREENS)[number];
+
+function setScreens(on: ScreenId[]): void {
+  for (const id of SCREENS) {
+    const el = $(id);
+    const want = on.includes(id);
+    const visible = !el.classList.contains("hidden");
+    if (want && !visible) {
+      el.classList.remove("hidden");
+      el.classList.add("out");
+      void el.offsetWidth; // restart the transition
+      el.classList.remove("out");
+    } else if (!want && visible) {
+      el.classList.add("hidden");
+    }
+  }
+}
+
+/** Fade the whole screen out, swap scenes, fade back in. */
+function fadeThrough(fn: () => void): void {
+  const f = $("fade");
+  f.classList.add("on");
+  setTimeout(() => {
+    fn();
+    requestAnimationFrame(() => f.classList.remove("on"));
+  }, 210);
+}
+
+/** Button feel: press-in on touch, flash to magenta, then run the action. */
+function tap(id: string, fn: () => void): void {
+  const el = $(id);
+  el.addEventListener("pointerdown", () => el.classList.add("pressed"));
+  const up = () => el.classList.remove("pressed");
+  el.addEventListener("pointerup", up);
+  el.addEventListener("pointerleave", up);
+  el.addEventListener("pointercancel", up);
+  el.addEventListener("click", () => {
+    if ((el as HTMLButtonElement).disabled) return;
+    sfx.unlockAudio();
+    sfx.beep(660, 0.05, 0.08);
+    el.classList.add("flash");
+    setTimeout(() => {
+      el.classList.remove("flash");
+      fn();
+    }, 140);
+  });
+}
+
 function show(id: string, on: boolean): void {
   $(id).classList.toggle("hidden", !on);
 }
 
-function setScreen(s: "menu" | "hud" | "pause" | "results"): void {
-  show("menu", s === "menu");
-  show("hud", s === "hud" || s === "pause");
-  show("pause", s === "pause");
-  show("results", s === "results");
+// ---------- home: track cards ----------
+
+const cards: HTMLElement[] = [];
+
+function buildCards(): void {
+  const strip = $("strip");
+  strip.innerHTML = "";
+  cards.length = 0;
+  $("cardDots").innerHTML = TRACKS.map(() => "<i></i>").join("");
+  TRACKS.forEach((t, i) => {
+    const el = document.createElement("article");
+    el.className = "card";
+    el.style.setProperty("--card-accent", t.theme.accent);
+    el.innerHTML = `
+      <div class="card-num">TRACK ${i + 1}</div>
+      <h2 class="card-name">${t.name.toUpperCase()}</h2>
+      <canvas class="card-map"></canvas>
+      <div class="card-medals"></div>
+      <div class="card-best"></div>`;
+    strip.appendChild(el);
+    cards.push(el);
+  });
 }
 
-// ---------- menu ----------
+function renderCards(): void {
+  const order = { gold: 3, silver: 2, bronze: 1 } as const;
+  TRACKS.forEach((t, i) => {
+    const el = cards[i];
+    const open = unlocked(i);
+    const pb = progress.pbs[t.id];
+    const got = medalFor(t, pb);
+    const have = got ? order[got] : 0;
+    el.classList.toggle("current", i === trackIdx);
+    drawMinimap(el.querySelector(".card-map") as HTMLCanvasElement, paths[i], t.theme.accent, !open);
+    const medals = el.querySelector(".card-medals") as HTMLElement;
+    const best = el.querySelector(".card-best") as HTMLElement;
+    if (!open) {
+      medals.innerHTML = `<div class="card-lock">🔒 GET BRONZE ON ${TRACKS[i - 1].name.toUpperCase()}</div>`;
+      best.textContent = "";
+      return;
+    }
+    medals.innerHTML = (["gold", "silver", "bronze"] as const)
+      .map((m) => `<span class="m-${m} ${have >= order[m] ? "got" : ""}"><i></i>${fmt(t.medals[m])}</span>`)
+      .join("");
+    best.className = "card-best" + (pb ? "" : " none");
+    best.textContent = pb ? `BEST ${fmt(pb)}` : "NO TIME YET";
+  });
+}
 
-function selectTrack(i: number): void {
+function setCard(i: number): void {
   trackIdx = Math.max(0, Math.min(TRACKS.length - 1, i));
   def = TRACKS[trackIdx];
   path = paths[trackIdx];
-  renderMenu();
+  $("strip").style.transform = `translateX(${-trackIdx * 100}%)`;
+  cards.forEach((c, k) => c.classList.toggle("current", k === trackIdx));
+  document.querySelectorAll("#cardDots i").forEach((d, k) => d.classList.toggle("on", k === trackIdx));
+  document.documentElement.style.setProperty("--accent", def.theme.accent);
+  ($("prevTrack") as HTMLButtonElement).disabled = trackIdx === 0;
+  ($("nextTrack") as HTMLButtonElement).disabled = trackIdx === TRACKS.length - 1;
+  const open = unlocked(trackIdx);
+  const start = $<HTMLButtonElement>("startBtn");
+  start.disabled = !open;
+  start.classList.toggle("locked", !open);
+  start.textContent = open ? "RACE" : "🔒 LOCKED";
 }
 
 function renderMenu(): void {
-  const t = def;
-  const pb = progress.pbs[t.id];
-  const open = unlocked(trackIdx);
-  $("trackIndex").textContent = `TRACK ${trackIdx + 1} / ${TRACKS.length}`;
-  $("trackName").textContent = t.name;
-  $("trackPB").textContent = open ? "PB " + (pb ? fmt(pb) : "--") : "🔒 LOCKED";
-  const got = medalFor(t, pb);
-  const rank = { gold: 3, silver: 2, bronze: 1 } as const;
-  const have = got ? rank[got] : 0;
-  $("trackMedals").innerHTML = open
-    ? `<span class="m-gold ${have >= 3 ? "got" : ""}">● ${fmt(t.medals.gold)}</span>` +
-      `<span class="m-silver ${have >= 2 ? "got" : ""}">● ${fmt(t.medals.silver)}</span>` +
-      `<span class="m-bronze ${have >= 1 ? "got" : ""}">● ${fmt(t.medals.bronze)}</span>`
-    : `<div class="locked">Get bronze on ${TRACKS[trackIdx - 1].name} to unlock</div>`;
-  drawMinimap($<HTMLCanvasElement>("minimap"), path, t.theme.accent, !open);
-  $("trackName").style.color = open ? t.theme.accent : "";
-  ($("startBtn") as HTMLButtonElement).disabled = !open;
-  ($("prevTrack") as HTMLButtonElement).disabled = trackIdx === 0;
-  ($("nextTrack") as HTMLButtonElement).disabled = trackIdx === TRACKS.length - 1;
-
+  renderCards();
+  setCard(trackIdx);
   const total = championshipTotal();
-  const missing = TRACKS.filter((x) => !progress.pbs[x.id]).length;
-  $("champText").textContent = total !== null ? fmt(total) + "s" : `Set a time on ${missing} more track${missing > 1 ? "s" : ""}`;
+  $("champLine").innerHTML = total !== null
+    ? `CHAMPIONSHIP <b>${fmt(total)}</b>`
+    : `FINISH ALL 3 TRACKS · <b>${tracksDone()}/3</b>`;
   updateBoardButton("menuBoardBtn");
 }
 
-/** Leaderboard = championship total, so it stays locked until all tracks have a time. */
+/** Leaderboard = championship total, so it stays locked until every track has a time. */
 function updateBoardButton(id: string): void {
   const btn = $<HTMLButtonElement>(id);
   show(id, snap.has("leaderboards"));
-  const done = TRACKS.filter((x) => progress.pbs[x.id]).length;
+  const done = tracksDone();
   const open = done === TRACKS.length;
-  btn.classList.toggle("locked", !open);
   btn.disabled = !open;
-  btn.textContent = open ? "LEADERBOARD" : `🔒 LEADERBOARD ${done}/${TRACKS.length}`;
+  btn.classList.toggle("locked", !open);
+  btn.textContent = open ? "LEADERBOARD" : `🔒 ${done}/${TRACKS.length}`;
 }
 
 function goMenu(): void {
-  state = "menu";
-  sfx.engine(0, false);
-  setScreen("menu");
-  selectTrack(trackIdx);
+  fadeThrough(() => {
+    state = "menu";
+    sfx.engine(0, false);
+    pointers.clear();
+    setScreens(["menu"]);
+    renderMenu();
+  });
+}
+
+// swipe between cards
+{
+  const vp = $("viewport");
+  let startX = 0, dx = 0, dragging = false;
+  vp.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    startX = e.clientX;
+    dx = 0;
+    $("strip").classList.add("dragging");
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    dx = e.clientX - startX;
+    $("strip").style.transform = `translateX(calc(${-trackIdx * 100}% + ${dx}px))`;
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    $("strip").classList.remove("dragging");
+    if (dx < -50 && trackIdx < TRACKS.length - 1) setCard(trackIdx + 1);
+    else if (dx > 50 && trackIdx > 0) setCard(trackIdx - 1);
+    else setCard(trackIdx);
+  };
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
 }
 
 // ---------- race ----------
 
 function startRace(): void {
   if (!unlocked(trackIdx)) return;
-  const a = art(trackIdx);
-  a.resetSkids();
-  renderer.clearDust();
-  const i0 = 2; // spawn just past the line so the lap isn't counted instantly
-  car = { x: path.pts[i0].x, y: path.pts[i0].y, heading: path.tangentAngle(i0), speed: 0, trackIdx: i0 };
-  laps.reset();
-  raceTime = 0;
-  countdown = 3;
-  goTimer = 0;
-  accumulator = 0;
-  recording = [];
-  recordClock = 0;
-  lastSkid = null;
-  pointers.clear();
-  cam = { x: car.x, y: car.y };
-  state = "countdown";
-  setScreen("hud");
-  show("countdown", true);
-  show("goText", false);
-  show("hint", !progress.pbs[def.id]);
-  document.querySelectorAll(".dots i").forEach((d) => d.classList.remove("on"));
-  updateHud();
+  fadeThrough(() => {
+    const a = art(trackIdx);
+    a.resetSkids();
+    renderer.clearDust();
+    const back = Math.round(START_BEHIND / (path.length / path.n));
+    const i0 = path.n - back; // behind the start line
+    car = { x: path.pts[i0].x, y: path.pts[i0].y, heading: path.tangentAngle(i0), speed: 0, trackIdx: i0 };
+    laps.reset(i0, path.n);
+    raceTime = 0;
+    countdown = 3;
+    goTimer = 0;
+    accumulator = 0;
+    recording = [];
+    recordClock = 0;
+    lastSkid = null;
+    pointers.clear();
+    cam = { x: car.x, y: car.y };
+    state = "countdown";
+    setScreens(["hud"]);
+    show("countdown", true);
+    show("goText", false);
+    show("deltaChip", false);
+    document.querySelector(".dots")!.classList.remove("hidden");
+    show("hint", !progress.pbs[def.id]);
+    document.querySelectorAll(".dots i").forEach((d) => d.classList.remove("on"));
+    updateHud();
+  });
 }
 
 function finishRace(): void {
@@ -197,46 +326,69 @@ function finishRace(): void {
   const ms = Math.round(raceTime * 1000);
   const prevPB = progress.pbs[def.id];
   const isPB = !prevPB || ms < prevPB;
-  const wasUnlocked = unlocked(trackIdx + 1);
+  const champBefore = championshipTotal();
   if (isPB) {
     progress.pbs[def.id] = ms;
     ghosts[def.id] = recording;
     void snap.save("ghost_" + def.id, recording);
   }
+
+  // medal title + coin
   const medal = medalFor(def, ms);
-  const title = $("resultTitle");
-  title.className = "result-title " + (medal ?? "");
-  title.textContent = medal ? medal.toUpperCase() + "!" : "FINISHED";
-  $("resultTime").textContent = fmt(ms) + "s";
+  const title = $("medalTitle");
+  title.className = "medal-title " + (medal ?? "none");
+  title.textContent = medal ? medal.toUpperCase() + "!" : "TRY AGAIN";
+  // restart animations
+  void title.offsetWidth;
+  $("resultTag").textContent = medal ? "TRACK COMPLETE" : `BRONZE IS ${fmt(def.medals.bronze)}`;
+  const coin = $("coinWrap");
+  coin.className = "coin-wrap " + (medal ?? "");
+  show("coinWrap", !!medal);
+  if (medal) {
+    $("coinLetter").textContent = medal[0].toUpperCase();
+    coin.querySelectorAll(".coin, .coin-glow, .spark").forEach((el) => {
+      const h = el as HTMLElement;
+      h.style.animation = "none";
+      void h.offsetWidth;
+      h.style.animation = "";
+    });
+  }
+  $("finalTime").textContent = fmt(ms);
+  const note = $("resultNote");
+  if (!prevPB) note.innerHTML = `<span class="good">FIRST TIME SET</span>`;
+  else if (isPB) note.innerHTML = `<span class="good">NEW BEST! ${signed((ms - prevPB) / 1000)}s</span>`;
+  else note.innerHTML = `<span class="bad">${signed((ms - prevPB) / 1000)}s vs BEST</span>`;
 
-  const rows: string[] = [];
-  const row = (k: string, v: string, cls = "") => rows.push(`<div class="row"><span>${k}</span><span class="${cls}">${v}</span></div>`);
-  if (prevPB) row("VS. YOUR PB", isPB ? signed(ms - prevPB) + "  NEW PB!" : signed(ms - prevPB), isPB ? "good" : "bad");
-  else row("PERSONAL BEST", "SET!", "good");
-  const next = (["gold", "silver", "bronze"] as const).slice().reverse().find((m) => ms > def.medals[m]);
-  if (next) row(`${next.toUpperCase()} AT`, fmt(def.medals[next]) + `  (${signed(ms - def.medals[next])})`);
-  if (trackIdx + 1 < TRACKS.length && !wasUnlocked && unlocked(trackIdx + 1)) row("UNLOCKED", TRACKS[trackIdx + 1].name, "good");
-
+  // championship
   const total = championshipTotal();
+  show("champBanner", false);
   if (total !== null) {
     const improved = !progress.champBest || total < progress.champBest;
-    row("CHAMPIONSHIP", fmt(total) + "s" + (improved && progress.champBest ? "  NEW!" : ""), improved ? "good" : "");
+    if (champBefore === null) {
+      $("champBanner").textContent = `CHAMPIONSHIP COMPLETE · ${fmt(total)}`;
+      show("champBanner", true);
+    }
     if (improved) {
       progress.champBest = total;
       void snap.submitChampionship(total);
     }
-  } else {
-    const missing = TRACKS.filter((x) => !progress.pbs[x.id]).map((x) => x.name);
-    row("CHAMPIONSHIP", "Need: " + missing.join(", "));
   }
-  $("resultRows").innerHTML = rows.join("");
-  updateBoardButton("boardBtn");
-  // NEXT TRACK is the main action when the next track is open; otherwise RETRY is
-  const hasNext = trackIdx + 1 < TRACKS.length && unlocked(trackIdx + 1);
+
+  // buttons: next track (locked until bronze), retry, home, leaderboard
+  const next = $<HTMLButtonElement>("nextBtn");
+  const hasNext = trackIdx + 1 < TRACKS.length;
   show("nextBtn", hasNext);
-  $("retryBtn").classList.toggle("primary", !hasNext);
+  if (hasNext) {
+    const open = unlocked(trackIdx + 1);
+    next.disabled = !open;
+    next.classList.toggle("locked", !open);
+    next.textContent = open ? "NEXT TRACK ▶" : "🔒 NEXT TRACK · GET BRONZE";
+  }
+  updateBoardButton("boardBtn");
+  $("boardBtn").classList.toggle("pulse", champBefore === null && total !== null);
   saveProgress();
-  setScreen("results");
+  setScreens(["hud", "results"]);
+  show("countdown", false);
 }
 
 function pause(): void {
@@ -245,35 +397,44 @@ function pause(): void {
   state = "paused";
   pointers.clear();
   sfx.engine(0, false);
-  setScreen("pause");
+  setScreens(["hud", "pause"]);
 }
-let pausedFrom: State = "racing";
 
 function resume(): void {
   if (state !== "paused") return;
   state = pausedFrom;
   accumulator = 0;
-  setScreen("hud");
+  setScreens(["hud"]);
 }
 
 // ---------- simulation ----------
+
+function steerInput(): number {
+  if (autopilot) {
+    const a = path.pts[(car.trackIdx + 20) % path.n];
+    let w = Math.atan2(a.y - car.y, a.x - car.x) - car.heading;
+    w = Math.atan2(Math.sin(w), Math.cos(w));
+    return Math.abs(w) < 0.06 ? 0 : Math.sign(w);
+  }
+  let s = 0;
+  pointers.forEach((v) => (s += v));
+  return Math.max(-1, Math.min(1, s));
+}
 
 function physicsStep(dt: number): void {
   const steer = steerInput();
   const res = stepCar(car, steer, dt, path, def.roadHalf, def.edge, DEFAULT_TUNING);
   raceTime += dt;
 
-  // ghost recording
   recordClock += dt;
   while (recordClock >= 1 / GHOST_HZ) {
     recordClock -= 1 / GHOST_HZ;
     recording.push(Math.round(car.x * 10), Math.round(car.y * 10), Math.round(car.heading * 1000));
   }
 
-  // skids + dust
   const a = art(trackIdx);
   const cx = Math.cos(car.heading), sy = Math.sin(car.heading);
-  const rear = (side: number): [number, number] => [car.x - cx * 6 - sy * 5.5 * side, car.y - sy * 6 + cx * 5.5 * side];
+  const rear = (side: number): [number, number] => [car.x - cx * 9 - sy * 6 * side, car.y - sy * 9 + cx * 6 * side];
   const l = rear(-1), r = rear(1);
   const skidding = (steer !== 0 && car.speed > 150) || res.onEdge;
   if (skidding && lastSkid) {
@@ -288,29 +449,12 @@ function physicsStep(dt: number): void {
   if (laps.update(car.trackIdx, path.n) && laps.lapsDone >= def.laps) finishRace();
 }
 
-// dev: ?autopilot drives the car (testing + recording the preview video)
-const autopilot = new URLSearchParams(location.search).has("autopilot");
-
-function steerInput(): number {
-  if (autopilot) {
-    const a = path.pts[(car.trackIdx + 20) % path.n];
-    let w = Math.atan2(a.y - car.y, a.x - car.x) - car.heading;
-    w = Math.atan2(Math.sin(w), Math.cos(w));
-    return Math.abs(w) < 0.06 ? 0 : Math.sign(w);
-  }
-  let s = 0;
-  pointers.forEach((v) => (s += v));
-  return Math.max(-1, Math.min(1, s));
-}
-
 function ghostPose(t: number): CarPose | null {
   const g = ghosts[def.id];
   if (!g || g.length < 6) return null;
   const frames = g.length / 3;
   const f = Math.min(t * GHOST_HZ, frames - 1);
-  const i = Math.floor(f);
-  const j = Math.min(i + 1, frames - 1);
-  const k = f - i;
+  const i = Math.floor(f), j = Math.min(i + 1, frames - 1), k = f - i;
   const lerp = (a: number, b: number) => a + (b - a) * k;
   let h0 = g[i * 3 + 2] / 1000, h1 = g[j * 3 + 2] / 1000;
   if (h1 - h0 > Math.PI) h1 -= Math.PI * 2;
@@ -318,7 +462,7 @@ function ghostPose(t: number): CarPose | null {
   return { x: lerp(g[i * 3], g[j * 3]) / 10, y: lerp(g[i * 3 + 1], g[j * 3 + 1]) / 10, heading: lerp(h0, h1) };
 }
 
-/** Ghost's time at the car's current track position, to show ahead/behind. */
+/** Seconds ahead (-) or behind (+) the PB ghost at the car's current spot. */
 function ghostDelta(): number | null {
   const g = ghosts[def.id];
   if (!g || g.length < 6 || raceTime < 0.5) return null;
@@ -336,22 +480,34 @@ function ghostDelta(): number | null {
 
 // ---------- HUD ----------
 
-const gauge = new Gauge($<HTMLCanvasElement>("gauge"));
 let hudThrottle = 0;
 
 function updateHud(): void {
   $("timeText").textContent = fmt(raceTime * 1000);
   gauge.draw(car.speed * KPH_SCALE);
-  const target = $("targetText");
-  const d = state === "racing" ? ghostDelta() : null;
+  if (state !== "racing") return;
+  const chip = $("deltaChip");
   const pb = progress.pbs[def.id];
-  if (d !== null) {
-    target.textContent = (d <= 0 ? "-" : "+") + Math.abs(d).toFixed(2) + " vs PB";
-    target.className = "target " + (d <= 0 ? "ahead" : "behind");
+  let d: number | null = null;
+  let label = "";
+  if (pb) {
+    d = ghostDelta();
+    label = "vs PB";
   } else {
-    target.textContent = pb ? "PB " + fmt(pb) : "GOLD " + fmt(def.medals.gold);
-    target.className = "target";
+    // no PB yet: estimated pace against bronze
+    const p = laps.progress(car.trackIdx, path.n);
+    if (p > 0.08) {
+      d = raceTime - (def.medals.bronze / 1000) * p;
+      label = "vs BRONZE";
+    }
   }
+  if (d === null) {
+    show("deltaChip", false);
+    return;
+  }
+  show("deltaChip", true);
+  chip.textContent = `${signed(d)} ${label}`;
+  chip.className = "chip " + (d <= 0 ? "ahead" : "behind");
 }
 
 // ---------- loop ----------
@@ -384,15 +540,11 @@ function frame(now: number): void {
     }
     if (goTimer > 0) {
       goTimer -= dt;
-      if (goTimer <= 0) {
-        show("countdown", false);
-        document.querySelector(".dots")!.classList.remove("hidden");
-      }
+      if (goTimer <= 0) show("countdown", false);
     }
     sfx.engine(car.speed / DEFAULT_TUNING.maxSpeed, true);
   }
   if (state === "countdown" || state === "racing") {
-    // follow camera with look-ahead
     const la = car.speed * 0.3;
     const tx = car.x + Math.cos(car.heading) * la;
     const ty = car.y + Math.sin(car.heading) * la;
@@ -405,27 +557,23 @@ function frame(now: number): void {
     }
   }
 
-  const cars: CarDraw[] = [];
-  if (state !== "menu") {
-    const gp = ghostPose(state === "countdown" ? 0 : raceTime);
-    if (gp) cars.push({ pose: gp, body: "#05d9e8", stripe: "#f4f0ff", alpha: 0.4 });
-    cars.push({ pose: car, body: "#ff2a6d", stripe: "#05d9e8", alpha: 1, face });
-    renderer.drawRace(art(trackIdx), cam, cars, dt);
+  if (state === "menu") {
+    renderer.drawMenuBg(now / 1000, def.theme.accent);
   } else {
-    renderer.drawSynthwave(now / 1000);
+    const cars: CarDraw[] = [];
+    const gp = ghostPose(state === "countdown" ? 0 : raceTime);
+    if (gp) cars.push({ pose: gp, ghost: true });
+    cars.push({ pose: car, ghost: false, face });
+    renderer.drawRace(art(trackIdx), cam, cars, state === "paused" ? 0 : dt);
   }
   requestAnimationFrame(frame);
 }
 
 // ---------- input ----------
 
-function isUI(e: PointerEvent): boolean {
-  return !!(e.target as HTMLElement).closest("button");
-}
-
 window.addEventListener("pointerdown", (e) => {
   sfx.unlockAudio();
-  if (isUI(e)) return;
+  if ((e.target as HTMLElement).closest("button")) return;
   if (state === "racing" || state === "countdown") {
     // y-down screen space: visual left turn = decreasing heading
     pointers.set(e.pointerId, e.clientX < window.innerWidth / 2 ? -1 : 1);
@@ -440,6 +588,7 @@ window.addEventListener("pointercancel", release);
 window.addEventListener("contextmenu", (e) => e.preventDefault());
 window.addEventListener("resize", () => {
   renderer.resize();
+  gauge.resize();
   if (state === "menu") renderMenu();
 });
 document.addEventListener("visibilitychange", () => {
@@ -452,22 +601,21 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-const tap = (id: string, fn: () => void) => $(id).addEventListener("click", () => { sfx.unlockAudio(); fn(); });
-tap("prevTrack", () => selectTrack(trackIdx - 1));
-tap("nextTrack", () => selectTrack(trackIdx + 1));
+tap("prevTrack", () => setCard(trackIdx - 1));
+tap("nextTrack", () => setCard(trackIdx + 1));
 tap("startBtn", startRace);
+tap("menuBoardBtn", () => void snap.showLeaderboard());
 tap("pauseBtn", pause);
 tap("resumeBtn", resume);
 tap("restartBtn", startRace);
 tap("quitBtn", goMenu);
 tap("retryBtn", startRace);
 tap("nextBtn", () => {
-  selectTrack(trackIdx + 1);
+  setCard(trackIdx + 1);
   startRace();
 });
 tap("homeBtn", goMenu);
 tap("boardBtn", () => void snap.showLeaderboard());
-tap("menuBoardBtn", () => void snap.showLeaderboard());
 tap("muteBtn", () => {
   sfx.setMuted(!sfx.isMuted());
   $("muteBtn").classList.toggle("off", sfx.isMuted());
@@ -476,19 +624,16 @@ tap("muteBtn", () => {
 // ---------- boot ----------
 
 (async () => {
-  goMenu();
+  buildCards();
+  renderMenu();
   requestAnimationFrame(frame);
-  await snap.initSnap();
+  await Promise.all([loadSprites(), snap.initSnap()]);
+  prepareCar(CAR_SKIN);
   await loadAll();
   // open on the furthest unlocked track
   let i = 0;
   while (i + 1 < TRACKS.length && unlocked(i + 1)) i++;
-  selectTrack(i);
-  face = await snap.loadBitmoji();
-  if (face) {
-    const img = $<HTMLImageElement>("menuFace");
-    img.src = face.src;
-    show("menuFace", true);
-  }
+  trackIdx = i;
   renderMenu();
+  face = await snap.loadBitmoji();
 })();

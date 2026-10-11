@@ -1,0 +1,208 @@
+{
+ "pxPerUnit": 1.2,
+ "sprites": {
+  "raceway_ground": {
+   "kind": "tile",
+   "units": 120,
+   "w": 144,
+   "h": 144
+  },
+  "raceway_road": {
+   "kind": "tile",
+   "units": 120,
+   "w": 144,
+   "h": 144
+  },
+  "raceway_tyres_ring": {
+   "kind": "prop",
+   "units": 24,
+   "w": 58,
+   "h": 55,
+   "uw": 24.0,
+   "uh": 23.0
+  },
+  "raceway_tyres_wall": {
+   "kind": "prop",
+   "units": 46,
+   "w": 110,
+   "h": 50,
+   "uw": 46.0,
+   "uh": 21.0
+  },
+  "raceway_tyres": {
+   "kind": "prop",
+   "units": 14,
+   "w": 34,
+   "h": 28,
+   "uw": 14.0,
+   "uh": 11.7
+  },
+  "raceway_garage": {
+   "kind": "prop",
+   "units": 48,
+   "w": 81,
+   "h": 115,
+   "uw": 33.7,
+   "uh": 48.0
+  },
+  "raceway_stand_big": {
+   "kind": "prop",
+   "units": 120,
+   "w": 288,
+   "h": 149,
+   "uw": 120.0,
+   "uh": 62.1
+  },
+  "raceway_stand": {
+   "kind": "prop",
+   "units": 76,
+   "w": 182,
+   "h": 125,
+   "uw": 76.0,
+   "uh": 52.2
+  },
+  "neon_ground": {
+   "kind": "tile",
+   "units": 150,
+   "w": 180,
+   "h": 180
+  },
+  "neon_road": {
+   "kind": "tile",
+   "units": 120,
+   "w": 144,
+   "h": 144
+  },
+  "neon_barrier": {
+   "kind": "strip",
+   "units": 0,
+   "w": 221,
+   "h": 83
+  },
+  "neon_building": {
+   "kind": "prop",
+   "units": 92,
+   "w": 179,
+   "h": 221,
+   "uw": 74.8,
+   "uh": 92.0
+  },
+  "neon_lamp": {
+   "kind": "prop",
+   "units": 34,
+   "w": 53,
+   "h": 82,
+   "uw": 22.1,
+   "uh": 34.0
+  },
+  "neon_holo": {
+   "kind": "prop",
+   "units": 20,
+   "w": 39,
+   "h": 48,
+   "uw": 16.2,
+   "uh": 20.0
+  },
+  "neon_billboard": {
+   "kind": "prop",
+   "units": 50,
+   "w": 109,
+   "h": 120,
+   "uw": 45.5,
+   "uh": 50.0
+  },
+  "neon_tower": {
+   "kind": "prop",
+   "units": 40,
+   "w": 31,
+   "h": 96,
+   "uw": 13.0,
+   "uh": 40.0
+  },
+  "neon_ac": {
+   "kind": "prop",
+   "units": 30,
+   "w": 72,
+   "h": 51,
+   "uw": 30.0,
+   "uh": 21.4
+  },
+  "canyon_ground": {
+   "kind": "tile",
+   "units": 110,
+   "w": 132,
+   "h": 132
+  },
+  "canyon_road": {
+   "kind": "tile",
+   "units": 110,
+   "w": 132,
+   "h": 132
+  },
+  "canyon_cliff": {
+   "kind": "strip",
+   "units": 0,
+   "w": 244,
+   "h": 105
+  },
+  "canyon_cactus": {
+   "kind": "prop",
+   "units": 24,
+   "w": 34,
+   "h": 58,
+   "uw": 14.2,
+   "uh": 24.0
+  },
+  "canyon_rocks": {
+   "kind": "prop",
+   "units": 30,
+   "w": 72,
+   "h": 58,
+   "uw": 30.0,
+   "uh": 24.0
+  },
+  "canyon_tumbleweed": {
+   "kind": "prop",
+   "units": 18,
+   "w": 43,
+   "h": 32,
+   "uw": 18.0,
+   "uh": 13.3
+  },
+  "canyon_boulder": {
+   "kind": "prop",
+   "units": 20,
+   "w": 47,
+   "h": 48,
+   "uw": 19.7,
+   "uh": 20.0
+  },
+  "canyon_prickly": {
+   "kind": "prop",
+   "units": 14,
+   "w": 34,
+   "h": 29,
+   "uw": 14.0,
+   "uh": 12.2
+  },
+  "canyon_fence": {
+   "kind": "prop",
+   "units": 62,
+   "w": 149,
+   "h": 22,
+   "uw": 62.0,
+   "uh": 9.0
+  }
+ },
+ "car": {
+  "frames": 64,
+  "cols": 8,
+  "cell": 46,
+  "units": 32,
+  "widthUnits": 11.8,
+  "cockpit": [
+   0.52,
+   0.17
+  ]
+ }
+}

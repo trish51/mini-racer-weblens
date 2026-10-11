@@ -3,86 +3,84 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <title>Pocket GP</title>
+    <title>Pocket Racer</title>
   </head>
   <body>
     <canvas id="game"></canvas>
 
-    <!-- MENU -->
+    <!-- HOME: track cards -->
     <section id="menu" class="screen">
-      <header class="top">
-        <div class="brand">POCKET<span>GP</span></div>
-        <button id="muteBtn" class="icon-btn" aria-label="Toggle sound">♪</button>
+      <header class="menu-top">
+        <h1 class="logo"><span class="l1">POCKET</span><span class="l2">RACER</span></h1>
+        <button id="muteBtn" class="icon-btn" aria-label="Sound on or off">♪</button>
       </header>
-      <div class="champ">
-        <img id="menuFace" class="face hidden" alt="" />
-        <div>
-          <div class="label">CHAMPIONSHIP</div>
-          <div id="champText" class="champ-val">--</div>
-        </div>
+      <div id="champLine" class="champ-line">FINISH ALL 3 TRACKS</div>
+      <div class="carousel">
+        <button id="prevTrack" class="nav-arrow" aria-label="Previous track">◀</button>
+        <div id="viewport" class="viewport"><div id="strip" class="strip"></div></div>
+        <button id="nextTrack" class="nav-arrow" aria-label="Next track">▶</button>
       </div>
-      <div class="spacer"></div>
-      <div class="track-card">
-        <button id="prevTrack" class="arrow" aria-label="Previous track">‹</button>
-        <div class="track-info">
-          <canvas id="minimap" aria-hidden="true"></canvas>
-          <div id="trackIndex" class="label">TRACK 1 / 3</div>
-          <div id="trackName" class="track-name">Speedway</div>
-          <div id="trackPB" class="pb">PB --</div>
-          <div id="trackMedals" class="medals"></div>
-        </div>
-        <button id="nextTrack" class="arrow" aria-label="Next track">›</button>
+      <div id="cardDots" class="card-dots"></div>
+      <div class="menu-actions">
+        <button id="startBtn" class="btn">RACE</button>
+        <button id="menuBoardBtn" class="btn small">LEADERBOARD</button>
       </div>
-      <button id="startBtn" class="btn primary">RACE</button>
-      <button id="menuBoardBtn" class="btn board">LEADERBOARD</button>
     </section>
 
-    <!-- HUD -->
+    <!-- RACE HUD -->
     <section id="hud" class="screen hidden">
       <div class="hud-top">
-        <div class="times">
-          <div id="timeText" class="time">0.000</div>
-          <div id="targetText" class="target"></div>
+        <div class="timebox">
+          <div id="timeText" class="time">0:00.00</div>
+          <div id="deltaChip" class="chip hidden"></div>
         </div>
         <button id="pauseBtn" class="icon-btn" aria-label="Pause">❚❚</button>
       </div>
       <div id="countdown" class="countdown hidden">
         <div class="dots"><i></i><i></i><i></i></div>
         <div id="goText" class="go hidden">GO!</div>
-        <div id="hint" class="hint">HOLD LEFT ◀ ▶ HOLD RIGHT<br />to steer — the car drives itself</div>
+        <div id="hint" class="hint">HOLD LEFT ◀ ▶ HOLD RIGHT<br />to steer. The car drives itself.</div>
       </div>
-      <div class="speedo">
-        <canvas id="gauge" aria-label="Speedometer"></canvas>
-      </div>
+      <div class="speedo"><canvas id="gauge" aria-label="Speedometer"></canvas></div>
     </section>
 
     <!-- PAUSE -->
     <section id="pause" class="screen dim hidden">
       <div class="panel">
-        <div class="result-title">PAUSED</div>
-        <button id="resumeBtn" class="btn primary">RESUME</button>
+        <div class="tag">PAUSED</div>
+        <button id="resumeBtn" class="btn">RESUME</button>
         <button id="restartBtn" class="btn">RESTART</button>
-        <button id="quitBtn" class="btn ghost">TRACKS</button>
+        <button id="quitBtn" class="btn small">HOME</button>
       </div>
     </section>
 
     <!-- RESULTS -->
     <section id="results" class="screen dim hidden">
-      <div class="panel">
-        <div id="resultTitle" class="result-title">GOLD!</div>
-        <div id="resultTime" class="result-time">9.042s</div>
-        <div id="resultRows" class="rows"></div>
-        <button id="nextBtn" class="btn primary">NEXT TRACK ›</button>
+      <div class="panel results">
+        <div id="resultTag" class="tag">TRACK COMPLETE</div>
+        <div id="medalTitle" class="medal-title">GOLD!</div>
+        <div id="coinWrap" class="coin-wrap">
+          <div class="coin-glow"></div>
+          <div class="coin"><span id="coinLetter">G</span></div>
+          <i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i><i class="spark s4"></i><i class="spark s5"></i>
+        </div>
+        <div class="label">FINAL TIME</div>
+        <div id="finalTime" class="final-time">0:00.00</div>
+        <div id="resultNote" class="note"></div>
+        <div id="champBanner" class="champ-banner hidden"></div>
+        <button id="nextBtn" class="btn">NEXT TRACK ▶</button>
         <button id="retryBtn" class="btn">RETRY</button>
         <div class="btn-row">
-          <button id="homeBtn" class="icon-btn big" aria-label="All tracks">
-            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></svg>
+          <button id="homeBtn" class="btn small" aria-label="Home">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1 1 7h2v8h4v-5h2v5h4V7h2z" fill="currentColor" shape-rendering="crispEdges"/></svg>
+            HOME
           </button>
-          <button id="boardBtn" class="btn board">LEADERBOARD</button>
+          <button id="boardBtn" class="btn small">LEADERBOARD</button>
         </div>
       </div>
     </section>
 
+    <div id="fade" class="fade"></div>
     <script type="module" src="./src/main.ts"></script>
   </body>
 </html>

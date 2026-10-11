@@ -1,36 +1,47 @@
-# Pocket GP
+# Pocket Racer
 
-Top-down time-trial racer built as a **Snapchat Web Lens** (Web Lens Game Challenge, deadline Oct 26).
+A top-down time-trial racer built as a **Snapchat Web Lens** (Web Lens Game Challenge, deadline Oct 26). The look is synthwave crossed with 16-bit.
 
-The car always accelerates. **Hold the left half** of the screen to steer left, **hold the right half** to steer right. Hitting the sandy edge slows you down, and the outer edge is a wall.
+The car always accelerates. **Hold the left half** of the screen to steer left and **hold the right half** to steer right. The rough edge slows you down, and the outer edge is a wall. The car starts behind the line, and a lap counts when you cross the line again.
 
 ## Game structure
-- **3 tracks**, each harder than the last: Speedway → Dirt Loop → Hairpins. A bronze medal unlocks the next track.
-- **Medals** (gold / silver / bronze target times) for every track.
-- **Ghost**: you race against a replay of your personal best.
-- **Championship** = the sum of your PBs on all 3 tracks. It's the Lens's single Snapchat leaderboard (lowest wins).
-- **Bitmoji** driver in the car and on the menu.
-- Progress and ghosts are saved with Snap's storage (iOS only for now). Otherwise they fall back to session storage.
+- **3 tracks:** Night GP (easy) → Neon City (medium) → Sunset Canyon (hard). A bronze medal unlocks the next track.
+- **Medals:** gold, silver and bronze target times on every track.
+- **Live delta chip:** compares against your best-time ghost, or against bronze pace before you've set a time.
+- **Ghost:** a replay of your personal best.
+- **Championship:** the sum of your best times on all 3 tracks. It's the Lens's single Snapchat leaderboard (lowest wins), locked until all 3 tracks have a time.
+- **Bitmoji:** the player's Bitmoji drives the car (shown in the cockpit).
+- **Saving:** progress and ghosts are saved with Snap storage, with session storage as a fallback.
 
 ## Develop
 ```bash
 npm install
-npm run dev        # opens on your network; visit the URL on your phone
-npm run zip        # builds dist/ and writes pocket-gp-weblens.zip (index.html at the zip root)
+npm run dev        # visit the network URL on your phone
+npm run zip        # builds dist/ and writes pocket-racer-weblens.zip (index.html at the zip root)
+python3 scripts/build_assets.py   # re-process art/source -> public/sprites (needs numpy, scipy, pillow)
 ```
 Dev URL flags:
 - `?inset=120` simulates Snapchat's top overlay.
-- `?autopilot` drives the car (for testing and recording the preview video).
+- `?autopilot` drives the car.
+- `?dev` exposes `window.__map(i)`, which exports a full track texture.
+
+## Art pipeline
+`art/source` holds the AI-generated sheets. `scripts/build_assets.py`:
+- cuts the props off the magenta backgrounds
+- makes the ground and road tiles seamless
+- grades each theme into one palette: Night GP moonlit, Sunset Canyon gradient-mapped dusk, Neon City as drawn
+- builds 64-frame pre-rotated car sheets, so the car stays crisp when it turns
+
+The car skin is set by `CAR_SKIN` in `src/tracks.ts` (`"pearl"` or `"gunmetal"`).
 
 ## Layout
 | File | What |
 |---|---|
-| `src/track.ts` | Pure math: spline track from control points, car physics, lap/sector tracking |
-| `src/tracks.ts` | Track definitions (control points, widths, medal times, colours) and car tuning |
-| `src/render.ts` | Canvas 2D: pre-rendered track texture, skid marks, dust, cars |
-| `src/main.ts` | Game flow, input, HUD, ghosts, results |
+| `src/track.ts` | Pure math: spline track, car physics, lap/sector tracking |
+| `src/tracks.ts` | Track layouts, widths, medal times, theme colours, tuning |
+| `src/render.ts` | Canvas renderer: painted track textures from sprites, car sheets, menu backdrop, minimaps |
+| `src/sprites.ts` | Sprite loader + generated manifest |
+| `src/main.ts` | Game flow, input, HUD, ghosts, results, transitions |
+| `src/gauge.ts` | Ring speedometer |
 | `src/snap.ts` | Web Lens API: storage, leaderboard, Bitmoji (all fail soft) |
 | `src/audio.ts` | Synthesized engine and beeps |
-
-## Adding a track
-Add an entry to `TRACKS` in `src/tracks.ts`. The `points` are the spline control points, listed in driving order, and the first point is the start line. Keep corners wide (a radius above ~80 units).

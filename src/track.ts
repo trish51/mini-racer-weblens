@@ -191,20 +191,28 @@ export function stepCar(
 
 /** Sector-based lap counting: must pass every sector in order (no shortcuts / reversing). */
 export class LapTracker {
-  next = 1;
+  next = 0;
   cur = 0;
   lapsDone = 0;
+  /** false until the car first crosses the start line (it spawns behind it). */
+  started = false;
   constructor(public sectors: number = 8) {}
 
-  reset(): void {
-    this.next = 1;
-    this.cur = 0;
-    this.lapsDone = 0;
+  sectorOf(index: number, n: number): number {
+    return Math.floor((index * this.sectors) / n) % this.sectors;
   }
 
-  /** Returns true on the frame a lap is completed. */
+  /** Car spawns at `index` (just behind the line, i.e. in the last sector). */
+  reset(index: number, n: number): void {
+    this.cur = this.sectorOf(index, n);
+    this.next = (this.cur + 1) % this.sectors;
+    this.lapsDone = 0;
+    this.started = false;
+  }
+
+  /** Returns true on the frame a lap is completed (crossing the line after a full lap). */
   update(index: number, n: number): boolean {
-    const sector = Math.floor((index * this.sectors) / n) % this.sectors;
+    const sector = this.sectorOf(index, n);
     if (sector === this.cur) return false;
     // only count a sector when entered from the one before it (driving forward)
     const forward = this.cur === (this.next - 1 + this.sectors) % this.sectors;
@@ -212,10 +220,17 @@ export class LapTracker {
     if (sector !== this.next || !forward) return false;
     const crossedLine = this.next === 0;
     this.next = (this.next + 1) % this.sectors;
-    if (crossedLine) {
-      this.lapsDone++;
-      return true;
+    if (!crossedLine) return false;
+    if (!this.started) {
+      this.started = true; // first crossing = leaving the grid, not a lap
+      return false;
     }
-    return false;
+    this.lapsDone++;
+    return true;
+  }
+
+  /** 0..1 progress around the lap (0 until the start line is crossed). */
+  progress(index: number, n: number): number {
+    return this.started ? index / n : 0;
   }
 }
