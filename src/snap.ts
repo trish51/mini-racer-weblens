@@ -5,6 +5,7 @@ import snapchat from "@snap/web-lens-api";
 let ready = false;
 
 export async function initSnap(): Promise<void> {
+  sniffBridge();
   try {
     await snapchat.init();
   } catch (e) {
@@ -54,29 +55,102 @@ export async function save(key: string, value: unknown): Promise<void> {
 }
 
 // ---------- leaderboard (one board per Lens: Championship total, lower is better) ----------
+//
+// The API wrapper (v0.1.1) resolves submitScore with only {bestScore}, and drops the native
+// payload's own `ok` flag. So a score the host refuses looks like a success. We listen to the
+// raw bridge traffic as well, to know what Snapchat actually replied.
+
+interface RawReply { t: number; text: string; ok?: boolean; payload?: Record<string, unknown> }
+const raw: RawReply[] = [];
+let sniffing = false;
+
+function remember(data: unknown): void {
+  try {
+    const obj = typeof data === "string" ? JSON.parse(data) : data;
+    const payload = (obj && typeof obj === "object" && "payload" in obj ? (obj as { payload: unknown }).payload : obj) as Record<string, unknown> | undefined;
+    const ok = obj && typeof obj === "object" && "ok" in obj ? Boolean((obj as { ok: unknown }).ok) : undefined;
+    raw.push({ t: Date.now(), text: JSON.stringify(obj).slice(0, 160), ok, payload: payload && typeof payload === "object" ? payload : undefined });
+    if (raw.length > 12) raw.shift();
+  } catch {
+    /* not JSON: ignore */
+  }
+}
+
+function sniffBridge(): void {
+  if (sniffing) return;
+  sniffing = true;
+  const g = window as unknown as {
+    snapWebLensBridge?: { addEventListener?: (t: string, f: (e: MessageEvent) => void) => void };
+    webkit?: { messageHandlers?: { snapWebLensBridge?: { postMessage: (m: unknown) => unknown } } };
+  };
+  try {
+    // Android: replies arrive as message events on the bridge object.
+    g.snapWebLensBridge?.addEventListener?.("message", (e) => remember(e.data));
+  } catch { /* ignore */ }
+  try {
+    // iOS: postMessage returns a promise with the reply.
+    const h = g.webkit?.messageHandlers?.snapWebLensBridge;
+    if (h) {
+      const orig = h.postMessage.bind(h);
+      h.postMessage = (m: unknown) => {
+        const r = orig(m);
+        Promise.resolve(r).then((v) => remember(v), (e) => remember({ ok: false, error: String(e) }));
+        return r;
+      };
+    }
+  } catch { /* ignore */ }
+}
+
+/** Latest raw reply since `t0` that looks like a leaderboard reply. */
+function lastBoardReply(t0: number): RawReply | undefined {
+  for (let i = raw.length - 1; i >= 0; i--) {
+    const r = raw[i];
+    if (r.t < t0) break;
+    const p = r.payload ?? {};
+    if ("submittedScore" in p || "newScore" in p || r.ok === false) return r;
+  }
+  return undefined;
+}
 
 export interface SubmitResult {
   ok: boolean;
-  error?: string; // Snap error code, e.g. ERR_INTERNAL
+  error?: string; // Snap error code, e.g. ERR_INTERNAL, or REFUSED when the host replied ok:false
   best?: number;
+  detail?: string; // short raw reply, for the on-screen status
+  mode?: string;
 }
 
-/** Submits the championship total (ms, lower is better). Retries once; never throws. */
+async function trySubmit(score: number, ordering: "ascending" | undefined): Promise<SubmitResult> {
+  const t0 = Date.now();
+  try {
+    const params = ordering ? { score, ordering } : { score };
+    const r = await snapchat.leaderboards.submitScore(params);
+    await new Promise((res) => setTimeout(res, 30)); // let the sniffer see the reply
+    const rep = lastBoardReply(t0);
+    const inner = rep?.payload?.ok;
+    console.log("[snap] submitScore", params, "->", r, rep?.text);
+    if (inner === false) return { ok: false, error: "REFUSED", detail: rep?.text, mode: ordering ?? "default" };
+    return { ok: true, best: r.bestScore, detail: rep?.text, mode: ordering ?? "default" };
+  } catch (e) {
+    const err = (e as Error)?.message || String(e);
+    console.warn("[snap] submitScore failed", err);
+    return { ok: false, error: err, detail: lastBoardReply(t0)?.text, mode: ordering ?? "default" };
+  }
+}
+
+/** Submits the championship total (ms, lower is better). Never throws. */
 export async function submitChampionship(totalMs: number): Promise<SubmitResult> {
   if (!has("leaderboards")) return { ok: false, error: "UNSUPPORTED" };
-  let last = "";
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const r = await snapchat.leaderboards.submitScore({ score: Math.round(totalMs), ordering: "ascending" });
-      console.log("[snap] submitScore ok", totalMs, r);
-      return { ok: true, best: r.bestScore };
-    } catch (e) {
-      last = (e as Error)?.message || String(e);
-      console.warn("[snap] submitScore failed", last);
-      await new Promise((res) => setTimeout(res, 1200));
-    }
-  }
-  return { ok: false, error: last || "UNKNOWN" };
+  sniffBridge();
+  const score = Math.round(totalMs);
+  let res = await trySubmit(score, "ascending");
+  if (res.ok) return res;
+  await new Promise((r) => setTimeout(r, 800));
+  res = await trySubmit(score, "ascending");
+  if (res.ok) return res;
+  // Last resort: the host may refuse the ordering flag; a plain submission still records the time.
+  const plain = await trySubmit(score, undefined);
+  return plain.ok ? plain : res;
 }
 
 /** Opens Snapchat's leaderboard panel. Per Snap's docs, (re)submit the score first so it has data. */
@@ -90,8 +164,21 @@ export async function showLeaderboard(totalMs?: number): Promise<SubmitResult> {
   } catch (e) {
     const err = (e as Error)?.message || String(e);
     console.warn("[snap] leaderboard show failed", err);
-    return { ok: false, error: err };
+    return { ...sub, ok: false, error: sub.ok ? "SHOW_" + err : sub.error };
   }
+}
+
+/** One line for the screen: what Snapchat said about the last submission. */
+export function describe(res: SubmitResult, fmt: (ms: number) => string): string {
+  if (res.ok) {
+    const best = res.best !== undefined ? ` · board best ${fmt(res.best)}` : " · no best returned";
+    return `✓ Sent to leaderboard${best}`;
+  }
+  return `Leaderboard not saved: ${res.error}${res.detail ? " · " + res.detail : ""}`;
+}
+
+export function snapInfo(): string {
+  return `stub:${snapchat.isStub} lb:${has("leaderboards")} v${snapchat.version}`;
 }
 
 // ---------- Bitmoji (driver portrait) ----------

@@ -1178,7 +1178,7 @@ export class Renderer {
       const cos = Math.cos(p.heading), sin = Math.sin(p.heading);
       const hx = sx + (kx * cos - ky * sin) * S;
       const hy = sy + (kx * sin + ky * cos) * S;
-      const rad = 8; // big-head arcade style so the player can actually see their Bitmoji
+      const rad = 6; // big-head arcade style: readable, but no wider than the car
       c.save();
       c.beginPath();
       c.arc(hx + 1.5, hy + 2, rad + 1.5, 0, Math.PI * 2);

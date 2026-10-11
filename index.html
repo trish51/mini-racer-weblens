@@ -28,6 +28,7 @@
         <button id="startBtn" class="btn">RACE</button>
         <button id="menuBoardBtn" class="btn small">LEADERBOARD</button>
       </div>
+      <div id="menuBoardStatus" class="board-status hidden"></div>
     </section>
 
     <!-- RACE HUD -->
@@ -44,7 +45,11 @@
         <div id="goText" class="go hidden">GO!</div>
         <div id="hint" class="hint">TOUCH &amp; HOLD the <b>left</b> or <b>right</b> side<br />of the screen to steer. The car drives itself.</div>
       </div>
-      <div class="speedo"><canvas id="gauge" aria-label="Speedometer"></canvas></div>
+      <div class="speedo">
+        <span id="steerL" class="steer" aria-hidden="true">◀</span>
+        <canvas id="gauge" aria-label="Speedometer"></canvas>
+        <span id="steerR" class="steer" aria-hidden="true">▶</span>
+      </div>
     </section>
 
     <!-- PAUSE -->

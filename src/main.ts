@@ -380,7 +380,7 @@ function finishRace(): void {
       setBoardStatus("Sending to leaderboard…", "");
       void snap.submitChampionship(progress.champBest).then((res) => {
         boardSynced = res.ok;
-        setBoardStatus(res.ok ? "✓ Saved to the Snapchat leaderboard" : `Leaderboard not saved (${res.error})`, res.ok ? "good" : "bad");
+        setBoardStatus(snap.describe(res, fmt), res.ok ? "good" : "bad");
       });
     }
   } else {
@@ -406,17 +406,19 @@ function finishRace(): void {
 
 let boardSynced = false; // has this session's championship total reached Snapchat?
 
-function setBoardStatus(text: string, cls: string): void {
-  const el = $("boardStatus");
+function setBoardStatus(text: string, cls: string, id = "boardStatus"): void {
+  const el = $(id);
   el.textContent = text;
   el.className = "board-status " + cls;
-  show("boardStatus", !!text);
+  show(id, !!text);
 }
 
 async function openLeaderboard(): Promise<void> {
+  const id = state === "results" ? "boardStatus" : "menuBoardStatus";
+  if (progress.champBest) setBoardStatus(`Sending ${fmt(progress.champBest)}…`, "", id);
   const res = await snap.showLeaderboard(progress.champBest || undefined);
   if (progress.champBest) boardSynced = boardSynced || res.ok;
-  if (!res.ok && state === "results") setBoardStatus(`Leaderboard error (${res.error})`, "bad");
+  if (progress.champBest || !res.ok) setBoardStatus(snap.describe(res, fmt), res.ok ? "good" : "bad", id);
 }
 
 function pause(): void {
@@ -510,8 +512,15 @@ function ghostDelta(): number | null {
 
 let hudThrottle = 0;
 
+let lastSteerShown = 9;
 function updateHud(): void {
   $("timeText").textContent = fmt(raceTime * 1000);
+  const steer = state === "racing" || state === "countdown" ? steerInput() : 0;
+  if (steer !== lastSteerShown) {
+    lastSteerShown = steer;
+    $("steerL").classList.toggle("on", steer < 0);
+    $("steerR").classList.toggle("on", steer > 0);
+  }
   gauge.draw(car.speed * KPH_SCALE);
   if (state !== "racing") return;
   const chip = $("deltaChip");
