@@ -1,17 +1,63 @@
-# Pocket Racer
+<p align="center">
+  <img src="docs/icon.png" width="140" alt="Pocket Racer icon: a cyan F1 car drifting over a neon grid" />
+</p>
 
-A top-down time-trial racer built as a **Snapchat Web Lens** (Web Lens Game Challenge, deadline Oct 26). The look is synthwave crossed with 16-bit.
+<h1 align="center">Pocket Racer</h1>
 
-The car always accelerates. **Hold the left half** of the screen to steer left and **hold the right half** to steer right. The rough edge slows you down, and the outer edge is a wall. The car starts behind the line, and a lap counts when you cross the line again.
+<p align="center">
+  <b>A synthwave, 16-bit time-trial racer that runs right inside Snapchat.</b><br />
+  Built as a Snapchat <b>Web Lens</b> for the Web Lens Game Challenge.
+</p>
 
-## Game structure
-- **3 tracks:** Night GP (easy) → Neon City (medium) → Sunset Canyon (hard). A bronze medal unlocks the next track.
-- **Medals:** gold, silver and bronze target times on every track.
-- **Live delta chip:** compares against your best-time ghost, or against bronze pace before you've set a time.
-- **Ghost:** a replay of your personal best.
-- **Championship:** the sum of your best times on all 3 tracks. It's the Lens's single Snapchat leaderboard (lowest wins), locked until all 3 tracks have a time.
-- **Bitmoji:** the player's Bitmoji drives the car (shown in the cockpit).
-- **Saving:** progress and ghosts are saved with Snap storage, with session storage as a fallback.
+<!-- PLAY-LINK: replace the two placeholders below once the Lens is approved -->
+<p align="center">
+  <b>Play on Snapchat:</b> <i>link coming soon</i>
+</p>
+<p align="center">
+  <!-- <img src="docs/snapcode.png" width="180" alt="Snapcode for Pocket Racer: scan in Snapchat to play" /> -->
+  <i>Snapcode coming soon. Scan it with the Snapchat camera to play.</i>
+</p>
+
+<p align="center">
+  <img src="docs/preview.gif" width="270" alt="Gameplay: home screen, tap RACE, countdown, racing through Night GP" />
+  <br /><sub><a href="docs/preview.mp4">Watch the 5-second preview video (MP4)</a></sub>
+</p>
+
+## How it plays
+
+The car **always accelerates**. You only steer: **touch and hold the left or right side of the screen**. Kerbs, rails and gravel slow you down, and the outer edge is a wall. Each track is a single flying lap, and the car starts behind the line.
+
+- **3 tracks, getting harder:** Night GP → Neon City → Sunset Canyon. A bronze medal unlocks the next one.
+- **Medals:** gold, silver and bronze target times on every track, with an animated medal on the results screen.
+- **Ghost racing:** a faded car replays your best lap. A live chip under the timer shows whether you're ahead or behind.
+- **Championship:** your best times on all 3 tracks added together, submitted to the Lens's **Snapchat leaderboard**. Lowest total wins.
+- **Your Bitmoji** drives the car.
+- **Saved progress:** best times and ghosts are kept with Snapchat's storage.
+
+## Screenshots
+
+| Home | How to play | Countdown | Night GP | Results |
+|:---:|:---:|:---:|:---:|:---:|
+| <img src="docs/screens/01-home.png" width="150" alt="Home screen with the Night GP track card" /> | <img src="docs/screens/02-how-to-play.png" width="150" alt="How to play panel" /> | <img src="docs/screens/03-countdown.png" width="150" alt="Countdown with the steering hint" /> | <img src="docs/screens/04-night-gp.png" width="150" alt="Racing on Night GP" /> | <img src="docs/screens/05-results-gold.png" width="150" alt="Results screen with a gold medal" /> |
+
+| Neon City | Sunset Canyon | Paused | Championship | Home, all tracks done |
+|:---:|:---:|:---:|:---:|:---:|
+| <img src="docs/screens/06-neon-city.png" width="150" alt="Racing on the Neon City elevated highway" /> | <img src="docs/screens/07-sunset-canyon.png" width="150" alt="Racing through Sunset Canyon" /> | <img src="docs/screens/08-paused.png" width="150" alt="Pause menu" /> | <img src="docs/screens/09-championship.png" width="150" alt="Championship complete, saved to the leaderboard" /> | <img src="docs/screens/10-home-championship.png" width="150" alt="Home screen showing the championship time" /> |
+
+## The tracks
+
+| Track | Setting | Feel |
+|---|---|---|
+| **Night GP** | Floodlit circuit, grandstands, pit garages, camera flashes in the crowd | Wide and flowing: learn the controls |
+| **Neon City** | Elevated highway over a Tokyo-style cyberpunk city, flickering signs, flying cars | Sweeping bends between glowing rails |
+| **Sunset Canyon** | Packed-sand road between mesas, tumbleweeds rolling past | Narrow, with a tight hairpin loop: the finale |
+
+## Built with
+
+- **TypeScript + Canvas 2D**, bundled with **Vite**. No game engine. The whole Lens is about 1 MB.
+- **Snapchat Web Lens API** (`@snap/web-lens-api`) for the leaderboard, Bitmoji and storage.
+- **Pixel art pipeline:** AI-generated concept sheets, cut out, colour-graded into one synthwave palette and pre-rotated by `scripts/build_assets.py`.
+- **Tracks:** smooth splines through control points, traced from hand-drawn layout sketches.
 
 ## Develop
 ```bash

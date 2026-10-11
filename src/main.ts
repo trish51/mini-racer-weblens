@@ -669,5 +669,5 @@ tap("muteBtn", () => {
   while (i + 1 < TRACKS.length && unlocked(i + 1)) i++;
   trackIdx = i;
   renderMenu();
-  face = await snap.loadBitmoji();
+  if (!params.has("noface")) face = await snap.loadBitmoji(); // ?noface: clean screenshots without the stub avatar
 })();
