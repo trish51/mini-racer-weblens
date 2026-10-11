@@ -18,6 +18,8 @@ export interface TrackDef {
   roadHalf: number; // drivable half-width
   edge: number; // rough band (slow) before the wall
   laps: number;
+  /** Round off corners tighter than this radius (world units). 0 = keep the layout exact. */
+  minRadius?: number;
   medals: { gold: number; silver: number; bronze: number }; // ms
   theme: Theme;
 }
@@ -49,6 +51,7 @@ export const TRACKS: TrackDef[] = [
     roadHalf: 40,
     edge: 10,
     laps: 1,
+    minRadius: 95, // city highway: smooth sweeping bends, rails never kink
     medals: { gold: 10900, silver: 11850, bronze: 13750 },
     theme: { style: "neon", accent: "#ff2a6d", void: "#0b0618", edgeA: "#05d9e8", edgeB: "#ff2a6d" },
   },
@@ -83,8 +86,8 @@ export const DEFAULT_TUNING = {
 
 export const KPH_SCALE = 0.8;
 
-/** Car livery: "magenta" (default) or "cyan". Dev setting only, not shown in the game. */
-export const CAR_SKIN: "magenta" | "cyan" = "magenta";
+/** Car livery: "cyan" (default) or "magenta". Dev setting only, not shown in the game. */
+export const CAR_SKIN: "magenta" | "cyan" = "cyan";
 
 /** How far behind the start line the car spawns (world units). */
 export const START_BEHIND = 36;

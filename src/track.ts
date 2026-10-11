@@ -90,15 +90,52 @@ export function resampleClosed(pts: P[], spacing: number): P[] {
   return out;
 }
 
+
+/** Local turning radius at i (circumradius through i-k, i, i+k). */
+export function radiusAt(pts: P[], i: number, k = 3): number {
+  const n = pts.length;
+  const a = pts[(i - k + n) % n], b = pts[i], c = pts[(i + k) % n];
+  const ab = Math.hypot(b.x - a.x, b.y - a.y), bc = Math.hypot(c.x - b.x, c.y - b.y), ca = Math.hypot(a.x - c.x, a.y - c.y);
+  const area = Math.abs((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)) / 2;
+  return area < 1e-6 ? 1e9 : (ab * bc * ca) / (4 * area);
+}
+
+/** Repeatedly smooth only the samples (and their neighbours) where the curve is tighter than minRadius. */
+function relaxCorners(pts: P[], minRadius: number, spacing: number): P[] {
+  let cur = pts.map((p) => ({ ...p }));
+  for (let iter = 0; iter < 400; iter++) {
+    const n = cur.length;
+    const tight: number[] = [];
+    for (let i = 0; i < n; i++) if (radiusAt(cur, i) < minRadius) tight.push(i);
+    if (tight.length === 0) break;
+    const w = new Float32Array(n);
+    for (const i of tight) for (let d = -6; d <= 6; d++) w[(i + d + n) % n] = Math.max(w[(i + d + n) % n], 1 - Math.abs(d) / 7);
+    const next = cur.map((p, i) => {
+      if (!w[i]) return p;
+      const a = cur[(i - 1 + n) % n], b = cur[(i + 1) % n];
+      const k = 0.5 * w[i];
+      return { x: p.x * (1 - k) + ((a.x + b.x) / 2) * k, y: p.y * (1 - k) + ((a.y + b.y) / 2) * k };
+    });
+    cur = iter % 20 === 19 ? resampleClosed(next, spacing) : next;
+  }
+  return resampleClosed(cur, spacing);
+}
+
 export class TrackPath {
   pts: P[];
   nrm: P[]; // left-hand unit normal per sample
   n: number;
   length = 0;
 
-  constructor(ctrl: P[], spacing: number) {
+  /**
+   * @param minRadius optional: round off any corner tighter than this (world units) so offset
+   * edges (rails, kerbs) never fold over on the inside of a bend. Only tight spots move.
+   */
+  constructor(ctrl: P[], spacing: number, minRadius = 0) {
     if (ctrl.length < 3) throw new Error("TrackPath needs at least 3 control points");
-    this.pts = resampleClosed(catmullClosed(ctrl, 24), spacing);
+    let pts = resampleClosed(catmullClosed(ctrl, 24), spacing);
+    if (minRadius > 0) pts = relaxCorners(pts, minRadius, spacing);
+    this.pts = pts;
     this.n = this.pts.length;
     this.nrm = [];
     for (let i = 0; i < this.n; i++) {

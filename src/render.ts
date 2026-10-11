@@ -61,6 +61,8 @@ export class TrackArt {
   private cum: number[] = []; // cumulative length at each sample
   private curv: number[] = []; // signed curvature radius per sample (+ = curving toward +normal)
   private placed: Placed[] = [];
+  /** Ambient animated bits drawn every frame on top of the baked texture. */
+  fx: Fx[] = [];
   private outward = 1; // which normal side faces away from the track centre at the start line
 
   constructor(public def: TrackDef, public path: TrackPath) {
@@ -272,6 +274,32 @@ export class TrackArt {
       const rot = Math.atan2(-n.y * side, -n.x * side) - Math.PI / 2;
       this.drawSprite(c, name, x, y, rot);
       this.placed.push({ x, y, r: rad * 0.8 });
+      if (name.includes("stand")) this.fx.push({ kind: "flash", x, y, rot, w: info.uw ?? info.units, h: info.uh ?? info.units, phase: Math.random() * 10 });
+    }
+  }
+
+  /** Ambient animation pass (world transform already set by the renderer). */
+  drawFx(c: CanvasRenderingContext2D, time: number, view: { x0: number; y0: number; x1: number; y1: number }): void {
+    for (const f of this.fx) {
+      if (f.x < view.x0 - 60 || f.x > view.x1 + 60 || f.y < view.y0 - 60 || f.y > view.y1 + 60) continue;
+      if (f.kind === "sign") {
+        drawSign(c, f.sign, signIntensity(f.sign, time));
+      } else if (f.kind === "flash") {
+        // camera flashes in the grandstands
+        const k = Math.floor(time * 9 + f.phase * 13);
+        const h1 = hash(k), h2 = hash(k + 7), h3 = hash(k + 13);
+        if (h1 > 0.45) continue;
+        const lx = (h2 - 0.5) * f.w * 0.8, ly = (h3 - 0.5) * f.h * 0.6;
+        const x = f.x + lx * Math.cos(f.rot) - ly * Math.sin(f.rot), y = f.y + lx * Math.sin(f.rot) + ly * Math.cos(f.rot);
+        c.save();
+        c.globalCompositeOperation = "lighter";
+        const g = c.createRadialGradient(x, y, 0, x, y, 7);
+        g.addColorStop(0, "rgba(255,255,255,0.9)");
+        g.addColorStop(1, "rgba(255,255,255,0)");
+        c.fillStyle = g;
+        c.fillRect(x - 7, y - 7, 14, 14);
+        c.restore();
+      }
     }
   }
 
@@ -435,7 +463,17 @@ export class TrackArt {
     c.fillStyle = "rgba(2,0,8,0.45)";
     for (const L of lots) c.fillRect(L.x + L.H * 0.45, L.y + L.H * 0.4, L.w, L.h);
     lots.sort((a, b) => a.y + a.h - (b.y + b.h));
-    for (const L of lots) tower(c, L.x, L.y, L.w, L.h, L.H, r);
+    const signs: Sign[] = [];
+    for (const L of lots) tower(c, L.x, L.y, L.w, L.h, L.H, r, signs);
+    // signs near the track flicker / pulse live; the rest are baked into the texture
+    for (const sg of signs) {
+      const d = this.path.closest(sg.x + sg.w / 2, sg.y + sg.h / 2, -1, 0).dist;
+      if (d < R + E + 6) continue; // hidden under the highway
+      if (d < 360 && r() < 0.45) {
+        sg.anim = r() < 0.4 ? "flicker" : "pulse";
+        this.fx.push({ kind: "sign", x: sg.x, y: sg.y, sign: sg });
+      } else drawSign(c, sg, 1);
+    }
 
     // hero props on rooftops near the track
     this.scatter(c, r, ["neon_billboard", "neon_tower", "neon_building"], 12, R + E + 40, 220);
@@ -744,74 +782,178 @@ function tree(c: CanvasRenderingContext2D, x: number, y: number, rad: number): v
   c.beginPath(); c.arc(x - rad * 0.35, y - rad * 0.35, rad * 0.32, 0, Math.PI * 2); c.fill();
 }
 
-/** A city building seen from above: dark roof plus one lit wall (warm at the street, cool on top). */
-function tower(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, H: number, r: () => number): void {
+// ---- neon city pieces ----
+
+type Fx =
+  | { kind: "sign"; x: number; y: number; sign: Sign }
+  | { kind: "flash"; x: number; y: number; rot: number; w: number; h: number; phase: number };
+
+interface Sign {
+  kind: "blade" | "wall" | "roof";
+  x: number; y: number; w: number; h: number;
+  rgb: string;
+  text?: string;
+  seed: number;
+  anim?: "flicker" | "pulse";
+  phase: number;
+}
+
+const SIGN_RGB = ["255,42,109", "5,217,232", "255,211,25", "255,138,61", "190,90,255"];
+const WORDS = ["HOTEL", "RAMEN", "BAR", "SUSHI", "24H", "CLUB", "NOODLE", "ARCADE", "KARAOKE", "LOVE", "SAKE", "NEON", "TAXI", "CAFE"];
+
+function hash(n: number): number {
+  const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/** 0..1 brightness for animated signs: broken-tube flicker or a slow neon pulse. */
+function signIntensity(s: Sign, t: number): number {
+  if (s.anim === "flicker") {
+    const k = Math.floor(t * 14 + s.phase * 31);
+    const burst = Math.sin(t * 0.7 + s.phase) > 0.55; // flickers come in bursts
+    return burst && hash(k) < 0.45 ? 0.15 : 1;
+  }
+  if (s.anim === "pulse") return 0.6 + 0.4 * Math.sin(t * 2.2 + s.phase);
+  return 1;
+}
+
+/** Pseudo-kanji: a 3x4 grid of lit cells, deterministic per seed. */
+function glyph(c: CanvasRenderingContext2D, x: number, y: number, cell: number, seed: number): void {
+  for (let gy = 0; gy < 4; gy++) {
+    for (let gx = 0; gx < 3; gx++) {
+      if (hash(seed * 17 + gy * 5 + gx) < 0.52 || (gx === 1 && gy % 2 === 0)) c.fillRect(x + gx * cell, y + gy * cell, cell * 0.9, cell * 0.9);
+    }
+  }
+}
+
+function drawSign(c: CanvasRenderingContext2D, s: Sign, k: number): void {
+  const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
+  const rad = Math.max(s.w, s.h) * 1.1 + 6;
+  c.save();
+  c.globalCompositeOperation = "lighter";
+  const g = c.createRadialGradient(cx, cy, 0, cx, cy, rad);
+  g.addColorStop(0, `rgba(${s.rgb},${0.3 * k})`);
+  g.addColorStop(1, `rgba(${s.rgb},0)`);
+  c.fillStyle = g;
+  c.fillRect(cx - rad, cy - rad, rad * 2, rad * 2);
+  c.restore();
+  // backing board + tube outline
+  c.fillStyle = s.kind === "roof" ? "#120a26" : "#0a0614";
+  c.fillRect(s.x, s.y, s.w, s.h);
+  c.strokeStyle = `rgba(${s.rgb},${0.25 + 0.75 * k})`;
+  c.lineWidth = 0.9;
+  c.strokeRect(s.x + 0.5, s.y + 0.5, s.w - 1, s.h - 1);
+  c.fillStyle = `rgba(${s.rgb},${0.2 + 0.8 * k})`;
+  if (s.kind === "blade") {
+    const cell = (s.w - 3) / 3;
+    const n = Math.floor((s.h - 3) / (cell * 4.6));
+    for (let i = 0; i < n; i++) glyph(c, s.x + 1.6, s.y + 1.8 + i * cell * 4.6, cell, s.seed + i);
+  } else if (s.text) {
+    const size = Math.min(s.h - 2.4, (s.w - 3) / (s.text.length * 1.05));
+    c.font = `${size.toFixed(2)}px "Press Start 2P", monospace`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(s.text, cx, cy + 0.3);
+  }
+}
+
+/**
+ * A city building from above. Roof = the flat top, clearly a surface: blue-grey with a lit
+ * parapet rim and rooftop kit. Wall = the side facing the viewer, darker, with rows of windows,
+ * warm at street level. A crisp shadow line separates the two. Signs are returned, not drawn.
+ */
+function tower(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, H: number, r: () => number, signs: Sign[]): void {
   if (w < 8 || h < 10) return;
+  H = Math.min(H, h * 0.55);
   const roofH = h - H;
-  // wall facing the viewer, lit from the street below
+  // wall
   const g = c.createLinearGradient(0, y + roofH, 0, y + h);
-  g.addColorStop(0, "#14112a");
-  g.addColorStop(1, "#3a1a3e");
+  g.addColorStop(0, "#0d0b1d");
+  g.addColorStop(1, "#2c1430");
   c.fillStyle = g;
   c.fillRect(x, y + roofH, w, H);
-  const winCols = ["#ffd36b", "#ffd36b", "#ffd36b", "#9ff6ff", "#ff7bb0"];
-  for (let yy = y + roofH + 2.2; yy < y + h - 2.5; yy += 3.4) {
-    for (let xx = x + 2; xx < x + w - 2.5; xx += 3.4) {
-      if (r() < 0.42) {
+  const winCols = ["#ffcf6b", "#ffcf6b", "#ffb36b", "#9ff6ff", "#ff7bb0"];
+  for (let yy = y + roofH + 2; yy < y + h - 3; yy += 3.6) {
+    for (let xx = x + 1.8; xx < x + w - 2.6; xx += 3.2) {
+      c.fillStyle = "#07050f"; // dark window frame
+      c.fillRect(xx, yy, 2.2, 2.4);
+      if (r() < 0.38) {
         c.fillStyle = winCols[Math.floor(r() * winCols.length)];
-        c.globalAlpha = 0.55 + r() * 0.45;
-        c.fillRect(xx, yy, 1.7, 1.7);
+        c.globalAlpha = 0.5 + r() * 0.5;
+        c.fillRect(xx + 0.3, yy + 0.3, 1.6, 1.8);
+        c.globalAlpha = 1;
       }
     }
   }
-  c.globalAlpha = 1;
-  c.fillStyle = "rgba(255,130,80,0.45)"; // street light hitting the base
-  c.fillRect(x, y + h - 1.4, w, 1.4);
-  // neon sign on the wall
-  if (H > 10 && r() < 0.3) {
-    const cols = ["255,42,109", "5,217,232", "255,138,61"];
-    const col = cols[Math.floor(r() * cols.length)];
-    const sw = w * (0.3 + r() * 0.35), sx = x + r() * (w - sw), sy = y + roofH + 2 + r() * (H - 7);
-    c.save();
-    c.globalCompositeOperation = "lighter";
-    const gg = c.createRadialGradient(sx + sw / 2, sy + 1.5, 0, sx + sw / 2, sy + 1.5, sw * 0.9);
-    gg.addColorStop(0, `rgba(${col},0.35)`);
-    gg.addColorStop(1, `rgba(${col},0)`);
-    c.fillStyle = gg;
-    c.fillRect(sx - sw, sy - sw, sw * 3, sw * 2 + 3);
-    c.restore();
-    c.fillStyle = `rgb(${col})`;
-    c.fillRect(sx, sy, sw, 3);
-  }
-  // roof
-  if (roofH <= 0) return;
-  const roofs = ["#1a1830", "#1e1b36", "#16142a", "#211d3a"];
-  c.fillStyle = roofs[Math.floor(r() * roofs.length)];
+  c.fillStyle = "rgba(255,130,80,0.5)"; // street glow on the base
+  c.fillRect(x, y + h - 1.2, w, 1.2);
+  // crisp edge: the roof overhang shadow at the top of the wall
+  c.fillStyle = "rgba(0,0,0,0.55)";
+  c.fillRect(x, y + roofH, w, 1.2);
+
+  // roof: flat, cooler and lighter than the wall, with a parapet rim
+  const roofs = ["#2a2846", "#2e2b4c", "#272540", "#302a4a"];
+  c.fillStyle = "#3c3964";
   c.fillRect(x, y, w, roofH);
-  c.fillStyle = "rgba(255,255,255,0.07)";
-  c.fillRect(x, y, w, 1.2);
-  c.fillRect(x, y, 1.2, roofH);
-  const units = Math.floor(r() * 4);
-  for (let i = 0; i < units; i++) {
-    const uw = 3 + r() * 6, uh = 3 + r() * 5;
-    if (roofH < uh + 4) break;
-    const ux = x + 2 + r() * Math.max(1, w - uw - 4), uy = y + 2 + r() * Math.max(1, roofH - uh - 4);
-    c.fillStyle = "#2a2648";
-    c.fillRect(ux, uy, uw, uh);
-    c.fillStyle = "rgba(0,0,0,0.4)";
-    c.fillRect(ux + 1, uy + uh, uw, 1.2);
+  c.fillStyle = roofs[Math.floor(r() * roofs.length)];
+  c.fillRect(x + 1.3, y + 1.3, w - 2.6, roofH - 2.6);
+  c.fillStyle = "rgba(255,255,255,0.12)";
+  c.fillRect(x, y, w, 0.8);
+  const big = w > 30 && roofH > 26;
+  if (big && r() < 0.1) {
+    // helipad
+    const hx = x + w / 2, hy = y + roofH / 2, hr = Math.min(w, roofH) * 0.3;
+    c.strokeStyle = "rgba(255,211,25,0.8)";
+    c.lineWidth = 1;
+    c.beginPath(); c.arc(hx, hy, hr, 0, Math.PI * 2); c.stroke();
+    c.fillStyle = "rgba(255,211,25,0.8)";
+    c.fillRect(hx - hr * 0.35, hy - hr * 0.45, hr * 0.15, hr * 0.9);
+    c.fillRect(hx + hr * 0.2, hy - hr * 0.45, hr * 0.15, hr * 0.9);
+    c.fillRect(hx - hr * 0.35, hy - hr * 0.08, hr * 0.7, hr * 0.15);
+  } else {
+    const units = 1 + Math.floor(r() * 4);
+    for (let i = 0; i < units; i++) {
+      const uw = 3 + r() * 6, uh = 3 + r() * 5;
+      if (roofH < uh + 5 || w < uw + 5) break;
+      const ux = x + 2.5 + r() * (w - uw - 5), uy = y + 2.5 + r() * (roofH - uh - 5);
+      c.fillStyle = "rgba(0,0,0,0.4)";
+      c.fillRect(ux + 1, uy + 1.2, uw, uh);
+      c.fillStyle = "#45416e";
+      c.fillRect(ux, uy, uw, uh);
+      c.fillStyle = "#57528a";
+      c.fillRect(ux, uy, uw, 0.8);
+    }
+    if (roofH > 14 && r() < 0.4) {
+      const tx = x + 5 + r() * (w - 10), ty = y + 5 + r() * (roofH - 10);
+      c.fillStyle = "rgba(0,0,0,0.4)";
+      c.beginPath(); c.arc(tx + 1, ty + 1.2, 3.2, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#4a4675";
+      c.beginPath(); c.arc(tx, ty, 3.2, 0, Math.PI * 2); c.fill();
+      c.fillStyle = "#5f5a92";
+      c.beginPath(); c.arc(tx - 0.8, ty - 0.8, 1.4, 0, Math.PI * 2); c.fill();
+    }
   }
-  if (roofH > 14 && r() < 0.35) { // water tank
-    const tx = x + 4 + r() * (w - 8), ty = y + 4 + r() * (roofH - 8);
-    c.fillStyle = "#2a2648";
-    c.beginPath(); c.arc(tx, ty, 3, 0, Math.PI * 2); c.fill();
-    c.strokeStyle = "rgba(0,0,0,0.4)";
-    c.lineWidth = 0.8;
-    c.stroke();
-  }
-  if (r() < 0.25) { // aircraft warning light
-    c.fillStyle = "#ff3355";
+  if (r() < 0.3) {
+    c.fillStyle = "#ff3355"; // aircraft warning light
     c.fillRect(x + w - 3, y + 1.5, 1.6, 1.6);
+  }
+
+  // signage
+  const rgb = () => SIGN_RGB[Math.floor(r() * SIGN_RGB.length)];
+  if (H > 12 && r() < 0.5) {
+    // vertical blade sign hanging off a wall corner
+    const bh = Math.min(H + 8, 20 + r() * 16), left = r() < 0.5;
+    signs.push({ kind: "blade", x: left ? x - 3 : x + w - 5, y: y + roofH - 6, w: 8, h: bh, rgb: rgb(), seed: Math.floor(r() * 999), phase: r() * 10 });
+  }
+  if (H > 8 && w > 22 && r() < 0.45) {
+    const word = WORDS[Math.floor(r() * WORDS.length)];
+    const sw = Math.min(w - 2, word.length * 5.6 + 5);
+    signs.push({ kind: "wall", x: x + (w - sw) / 2, y: y + roofH + 1.5, w: sw, h: 8, rgb: rgb(), text: word, seed: 0, phase: r() * 10 });
+  }
+  if (roofH > 18 && w > 28 && r() < 0.35) {
+    const word = WORDS[Math.floor(r() * WORDS.length)];
+    const sw = Math.min(w - 4, word.length * 6.4 + 6);
+    signs.push({ kind: "roof", x: x + (w - sw) / 2, y: y + roofH - 13, w: sw, h: 10, rgb: rgb(), text: word, seed: 0, phase: r() * 10 });
   }
 }
 
@@ -910,10 +1052,67 @@ export class Renderer {
 
   clearDust(): void {
     this.dust = [];
+    this.flyers = [];
+    this.weeds = [];
+  }
+
+  private time = 0;
+  private flyers: { x: number; y: number; vx: number; vy: number }[] = [];
+  private weeds: { x: number; y: number; vx: number; size: number; rot: number; bob: number }[] = [];
+
+  /** Ambient life: flying cars over Neon City, tumbleweeds across the canyon. Cheap: a handful of sprites. */
+  private ambient(art: TrackArt, c: CanvasRenderingContext2D, dt: number, v: { x0: number; y0: number; x1: number; y1: number }): void {
+    const style = art.def.theme.style;
+    const out = (x: number, y: number, m: number) => x < v.x0 - m || x > v.x1 + m || y < v.y0 - m || y > v.y1 + m;
+    if (style === "neon") {
+      while (this.flyers.length < 5) {
+        const horiz = Math.random() < 0.5, dir = Math.random() < 0.5 ? 1 : -1, sp = 70 + Math.random() * 60;
+        this.flyers.push(horiz
+          ? { x: dir > 0 ? v.x0 - 40 : v.x1 + 40, y: v.y0 + Math.random() * (v.y1 - v.y0), vx: sp * dir, vy: (Math.random() - 0.5) * 12 }
+          : { x: v.x0 + Math.random() * (v.x1 - v.x0), y: dir > 0 ? v.y0 - 40 : v.y1 + 40, vx: (Math.random() - 0.5) * 12, vy: sp * dir });
+      }
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      for (const f of this.flyers) {
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        const l = Math.hypot(f.vx, f.vy) || 1, ux = f.vx / l, uy = f.vy / l;
+        const g = c.createRadialGradient(f.x, f.y, 0, f.x, f.y, 10);
+        g.addColorStop(0, "rgba(160,240,255,0.35)");
+        g.addColorStop(1, "rgba(160,240,255,0)");
+        c.fillStyle = g;
+        c.fillRect(f.x - 10, f.y - 10, 20, 20);
+        c.fillStyle = "#e8fbff";
+        c.fillRect(f.x + ux * 3 - 1, f.y + uy * 3 - 1, 2, 2);
+        c.fillStyle = "#ff3355";
+        c.fillRect(f.x - ux * 3 - 1, f.y - uy * 3 - 1, 2, 2);
+      }
+      c.restore();
+      this.flyers = this.flyers.filter((f) => !out(f.x, f.y, 80));
+    } else if (style === "canyon") {
+      const img = IMG["canyon_tumbleweed"];
+      while (img && this.weeds.length < 3) {
+        this.weeds.push({ x: v.x0 - 30 - Math.random() * 200, y: v.y0 + Math.random() * (v.y1 - v.y0), vx: 40 + Math.random() * 35, size: 12 + Math.random() * 8, rot: 0, bob: Math.random() * 6 });
+      }
+      for (const w of this.weeds) {
+        w.x += w.vx * dt;
+        w.rot += (w.vx / w.size) * dt * 1.6;
+        const hop = Math.abs(Math.sin(this.time * 5 + w.bob)) * 3;
+        c.fillStyle = "rgba(60,15,40,0.3)";
+        c.beginPath(); c.ellipse(w.x + 2, w.y + 3, w.size * 0.45, w.size * 0.3, 0, 0, Math.PI * 2); c.fill();
+        c.save();
+        c.translate(w.x, w.y - hop);
+        c.rotate(w.rot);
+        if (img) c.drawImage(img, -w.size / 2, -w.size / 2, w.size, w.size);
+        c.restore();
+      }
+      this.weeds = this.weeds.filter((w) => w.x < v.x1 + 60);
+    }
   }
 
   drawRace(art: TrackArt, cam: Camera, cars: CarDraw[], dt: number): void {
     const c = this.ctx;
+    this.time += dt;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.imageSmoothingEnabled = false;
     c.fillStyle = art.def.theme.void;
@@ -923,6 +1122,9 @@ export class Renderer {
     c.drawImage(art.live, ox + Math.round(art.minX * S), oy + Math.round(art.minY * S));
 
     c.setTransform(S, 0, 0, S, ox, oy);
+    const view = { x0: cam.x - this.W / 2 / S, y0: cam.y - this.H / 2 / S, x1: cam.x + this.W / 2 / S, y1: cam.y + this.H / 2 / S };
+    art.drawFx(c, this.time, view);
+    if (dt > 0) this.ambient(art, c, dt, view);
     for (let i = this.dust.length - 1; i >= 0; i--) {
       const d = this.dust[i];
       d.life += dt;

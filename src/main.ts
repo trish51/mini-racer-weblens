@@ -25,7 +25,7 @@ const autopilot = params.has("autopilot"); // dev: drives the car (testing + pre
 
 const renderer = new Renderer($<HTMLCanvasElement>("game"));
 const gauge = new Gauge($<HTMLCanvasElement>("gauge"));
-const paths = TRACKS.map((t) => new TrackPath(t.points, 6));
+const paths = TRACKS.map((t) => new TrackPath(t.points, 6, t.minRadius ?? 0));
 const arts: (TrackArt | null)[] = TRACKS.map(() => null);
 const art = (i: number) => (arts[i] ??= new TrackArt(TRACKS[i], paths[i]));
 // dev: export a whole track texture for inspection (used by the screenshot tests)
