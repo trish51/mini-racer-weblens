@@ -12,7 +12,10 @@
     <section id="menu" class="screen">
       <header class="menu-top">
         <h1 class="logo"><span class="l1">POCKET</span><span class="l2">RACER</span></h1>
-        <button id="muteBtn" class="icon-btn" aria-label="Sound on or off">♪</button>
+        <div class="top-btns">
+          <button id="helpBtn" class="icon-btn" aria-label="How to play">?</button>
+          <button id="muteBtn" class="icon-btn" aria-label="Sound on or off">♪</button>
+        </div>
       </header>
       <div id="champLine" class="champ-line">FINISH ALL 3 TRACKS</div>
       <div class="carousel">
@@ -39,7 +42,7 @@
       <div id="countdown" class="countdown hidden">
         <div class="dots"><i></i><i></i><i></i></div>
         <div id="goText" class="go hidden">GO!</div>
-        <div id="hint" class="hint">HOLD LEFT ◀ ▶ HOLD RIGHT<br />to steer. The car drives itself.</div>
+        <div id="hint" class="hint">TOUCH &amp; HOLD the <b>left</b> or <b>right</b> side<br />of the screen to steer. The car drives itself.</div>
       </div>
       <div class="speedo"><canvas id="gauge" aria-label="Speedometer"></canvas></div>
     </section>
@@ -68,6 +71,7 @@
         <div id="finalTime" class="final-time">0:00.00</div>
         <div id="resultNote" class="note"></div>
         <div id="champBanner" class="champ-banner hidden"></div>
+        <div id="boardStatus" class="board-status hidden"></div>
         <button id="nextBtn" class="btn">NEXT TRACK ▶</button>
         <button id="retryBtn" class="btn">RETRY</button>
         <div class="btn-row">
@@ -77,6 +81,22 @@
           </button>
           <button id="boardBtn" class="btn small">LEADERBOARD</button>
         </div>
+      </div>
+    </section>
+
+    <!-- HOW TO PLAY -->
+    <section id="help" class="screen dim hidden">
+      <div class="panel help">
+        <div class="tag">HOW TO PLAY</div>
+        <ul class="help-list">
+          <li><b>The car drives itself.</b> You only steer.</li>
+          <li><b>Touch &amp; hold</b> the left side of the screen to turn left, the right side to turn right.</li>
+          <li>The <b>kerbs, rails and gravel</b> slow you down. The outer edge is a wall.</li>
+          <li>Beat the <b class="m-bronze">bronze</b>, <b class="m-silver">silver</b> and <b class="m-gold">gold</b> times. Bronze unlocks the next track.</li>
+          <li>Race your <b>ghost</b>, the faded car replaying your best lap.</li>
+          <li>Your <b>Championship</b> time is your best on all 3 tracks added up. Lowest time tops the leaderboard.</li>
+        </ul>
+        <button id="helpClose" class="btn">GOT IT</button>
       </div>
     </section>
 

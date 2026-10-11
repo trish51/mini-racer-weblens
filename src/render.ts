@@ -1178,11 +1178,15 @@ export class Renderer {
       const cos = Math.cos(p.heading), sin = Math.sin(p.heading);
       const hx = sx + (kx * cos - ky * sin) * S;
       const hy = sy + (kx * sin + ky * cos) * S;
-      const rad = 4.6;
+      const rad = 8; // big-head arcade style so the player can actually see their Bitmoji
       c.save();
       c.beginPath();
-      c.arc(hx, hy, rad + 1, 0, Math.PI * 2);
-      c.fillStyle = "#05010f";
+      c.arc(hx + 1.5, hy + 2, rad + 1.5, 0, Math.PI * 2);
+      c.fillStyle = "rgba(5,0,15,0.4)"; // shadow
+      c.fill();
+      c.beginPath();
+      c.arc(hx, hy, rad + 1.5, 0, Math.PI * 2);
+      c.fillStyle = "#05d9e8"; // cyan ring matches the car
       c.fill();
       c.beginPath();
       c.arc(hx, hy, rad, 0, Math.PI * 2);

@@ -38,6 +38,7 @@ if (params.has("dev")) (window as unknown as { __map: (i: number) => string })._
 interface Progress {
   pbs: { [trackId: string]: number };
   champBest: number; // best submitted championship total (ms), 0 = none
+  races?: number; // finished races, used to keep showing the steering hint to new players
 }
 let progress: Progress = { pbs: {}, champBest: 0 };
 const ghosts: { [trackId: string]: number[] } = {}; // flat [x*10, y*10, heading*1000] at GHOST_HZ
@@ -115,7 +116,7 @@ const tracksDone = () => TRACKS.filter((t) => progress.pbs[t.id]).length;
 
 // ---------- screens + transitions ----------
 
-const SCREENS = ["menu", "hud", "pause", "results"] as const;
+const SCREENS = ["menu", "hud", "pause", "results", "help"] as const;
 type ScreenId = (typeof SCREENS)[number];
 
 function setScreens(on: ScreenId[]): void {
@@ -317,7 +318,7 @@ function startRace(): void {
     show("goText", false);
     show("deltaChip", false);
     document.querySelector(".dots")!.classList.remove("hidden");
-    show("hint", !progress.pbs[def.id]);
+    show("hint", (progress.races ?? 0) < 3);
     document.querySelectorAll(".dots i").forEach((d) => d.classList.remove("on"));
     updateHud();
   });
@@ -328,6 +329,7 @@ function finishRace(): void {
   sfx.engine(0, false);
   sfx.beep(880, 0.25);
   const ms = Math.round(raceTime * 1000);
+  progress.races = (progress.races ?? 0) + 1;
   const prevPB = progress.pbs[def.id];
   const isPB = !prevPB || ms < prevPB;
   const champBefore = championshipTotal();
@@ -372,10 +374,17 @@ function finishRace(): void {
       $("champBanner").textContent = `CHAMPIONSHIP COMPLETE · ${fmt(total)}`;
       show("champBanner", true);
     }
-    if (improved) {
-      progress.champBest = total;
-      void snap.submitChampionship(total);
+    if (improved) progress.champBest = total;
+    if (improved || !boardSynced) {
+      // show what happened, so a device test tells us exactly whether Snapchat took the score
+      setBoardStatus("Sending to leaderboard…", "");
+      void snap.submitChampionship(progress.champBest).then((res) => {
+        boardSynced = res.ok;
+        setBoardStatus(res.ok ? "✓ Saved to the Snapchat leaderboard" : `Leaderboard not saved (${res.error})`, res.ok ? "good" : "bad");
+      });
     }
+  } else {
+    setBoardStatus("", "");
   }
 
   // buttons: next track (locked until bronze), retry, home, leaderboard
@@ -393,6 +402,21 @@ function finishRace(): void {
   saveProgress();
   setScreens(["hud", "results"]);
   show("countdown", false);
+}
+
+let boardSynced = false; // has this session's championship total reached Snapchat?
+
+function setBoardStatus(text: string, cls: string): void {
+  const el = $("boardStatus");
+  el.textContent = text;
+  el.className = "board-status " + cls;
+  show("boardStatus", !!text);
+}
+
+async function openLeaderboard(): Promise<void> {
+  const res = await snap.showLeaderboard(progress.champBest || undefined);
+  if (progress.champBest) boardSynced = boardSynced || res.ok;
+  if (!res.ok && state === "results") setBoardStatus(`Leaderboard error (${res.error})`, "bad");
 }
 
 function pause(): void {
@@ -532,7 +556,6 @@ function frame(now: number): void {
       state = "racing";
       goTimer = 0.8;
       show("goText", true);
-      show("hint", false);
       document.querySelector(".dots")!.classList.add("hidden");
       sfx.beep(880, 0.3);
     }
@@ -545,8 +568,9 @@ function frame(now: number): void {
     }
     if (goTimer > 0) {
       goTimer -= dt;
-      if (goTimer <= 0) show("countdown", false);
+      if (goTimer <= 0) show("goText", false);
     }
+    if (raceTime > 2.5) show("countdown", false); // the steering hint stays up for the first 2.5 s
     // finishRace() may have run inside the physics loop: only keep the engine on while racing
     if (state === "racing") sfx.engine(car.speed / DEFAULT_TUNING.maxSpeed, true);
   }
@@ -610,7 +634,7 @@ document.addEventListener("visibilitychange", () => {
 tap("prevTrack", () => setCard(wrap(trackIdx - 1)));
 tap("nextTrack", () => setCard(wrap(trackIdx + 1)));
 tap("startBtn", startRace);
-tap("menuBoardBtn", () => void snap.showLeaderboard());
+tap("menuBoardBtn", () => void openLeaderboard());
 tap("pauseBtn", pause);
 tap("resumeBtn", resume);
 tap("restartBtn", startRace);
@@ -621,7 +645,9 @@ tap("nextBtn", () => {
   startRace();
 });
 tap("homeBtn", goMenu);
-tap("boardBtn", () => void snap.showLeaderboard());
+tap("boardBtn", () => void openLeaderboard());
+tap("helpBtn", () => setScreens(["menu", "help"]));
+tap("helpClose", () => setScreens(["menu"]));
 tap("muteBtn", () => {
   sfx.setMuted(!sfx.isMuted());
   $("muteBtn").classList.toggle("off", sfx.isMuted());

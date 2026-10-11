@@ -100,13 +100,15 @@ canvas#game {
 .champ-line { margin-top: 14px; font-size: 15px; color: var(--muted); letter-spacing: 1px; }
 .champ-line b { color: var(--text); font-weight: 400; }
 
-.carousel { flex: 1; display: flex; align-items: center; gap: 4px; min-height: 0; margin: 8px -8px 0; }
+.carousel { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 0; margin: 8px -6px 0; }
 .nav-arrow {
-  width: 36px; height: 72px; flex: none; border: 0; background: transparent; color: var(--accent);
-  font-family: var(--pixel); font-size: 16px; text-shadow: 0 0 10px var(--accent); transition: transform 0.12s ease, opacity 0.2s;
+  width: 46px; height: 92px; flex: none; border: 3px solid var(--accent); background: rgba(16, 6, 42, 0.85); color: var(--accent);
+  font-family: var(--pixel); font-size: 20px; text-shadow: 0 0 10px var(--accent);
+  box-shadow: 0 0 0 3px var(--ink), 0 0 14px color-mix(in srgb, var(--accent) 40%, transparent);
+  display: grid; place-items: center; transition: transform 0.12s ease, background 0.12s ease;
 }
-.nav-arrow:disabled { opacity: 0.15; }
-.nav-arrow.pressed { transform: scale(0.85); }
+.nav-arrow.flash { background: var(--magenta); color: var(--text); border-color: var(--magenta); }
+.nav-arrow.pressed { transform: scale(0.9); }
 .viewport { flex: 1; min-width: 0; overflow: hidden; }
 .strip { display: flex; transition: transform 0.38s cubic-bezier(0.2, 0.85, 0.25, 1); will-change: transform; }
 .strip.dragging { transition: none; }
@@ -216,3 +218,17 @@ canvas#game {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+
+/* help + misc */
+.top-btns { display: flex; gap: 12px; }
+#helpBtn { font-size: 16px; }
+.panel.help { text-align: left; }
+.panel.help .tag { display: block; width: max-content; margin: 0 auto 6px; }
+.help-list { list-style: none; display: grid; gap: 12px; margin: 14px 0 6px; font-size: 16px; line-height: 1.35; }
+.help-list li { padding-left: 18px; position: relative; }
+.help-list li::before { content: "▸"; position: absolute; left: 0; color: var(--cyan); }
+.help-list b { color: var(--cyan); font-weight: 600; }
+.help-list b.m-gold { color: var(--gold); } .help-list b.m-silver { color: var(--silver); } .help-list b.m-bronze { color: var(--bronze); }
+.board-status { margin-top: 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.board-status.good { color: var(--good); } .board-status.bad { color: var(--bad); }
+.hint b { color: var(--cyan); }

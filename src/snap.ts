@@ -55,25 +55,42 @@ export async function save(key: string, value: unknown): Promise<void> {
 
 // ---------- leaderboard (one board per Lens: Championship total, lower is better) ----------
 
-export async function submitChampionship(totalMs: number): Promise<number | undefined> {
-  if (!has("leaderboards")) return undefined;
-  try {
-    const r = await snapchat.leaderboards.submitScore({ score: Math.round(totalMs), ordering: "ascending" });
-    return r.bestScore;
-  } catch (e) {
-    console.warn("[snap] submitScore failed", e);
-    return undefined;
-  }
+export interface SubmitResult {
+  ok: boolean;
+  error?: string; // Snap error code, e.g. ERR_INTERNAL
+  best?: number;
 }
 
-export async function showLeaderboard(): Promise<boolean> {
-  if (!has("leaderboards")) return false;
+/** Submits the championship total (ms, lower is better). Retries once; never throws. */
+export async function submitChampionship(totalMs: number): Promise<SubmitResult> {
+  if (!has("leaderboards")) return { ok: false, error: "UNSUPPORTED" };
+  let last = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await snapchat.leaderboards.submitScore({ score: Math.round(totalMs), ordering: "ascending" });
+      console.log("[snap] submitScore ok", totalMs, r);
+      return { ok: true, best: r.bestScore };
+    } catch (e) {
+      last = (e as Error)?.message || String(e);
+      console.warn("[snap] submitScore failed", last);
+      await new Promise((res) => setTimeout(res, 1200));
+    }
+  }
+  return { ok: false, error: last || "UNKNOWN" };
+}
+
+/** Opens Snapchat's leaderboard panel. Per Snap's docs, (re)submit the score first so it has data. */
+export async function showLeaderboard(totalMs?: number): Promise<SubmitResult> {
+  if (!has("leaderboards")) return { ok: false, error: "UNSUPPORTED" };
+  let sub: SubmitResult = { ok: true };
+  if (totalMs) sub = await submitChampionship(totalMs);
   try {
     await snapchat.leaderboards.show();
-    return true;
+    return sub;
   } catch (e) {
-    console.warn("[snap] leaderboard show failed", e);
-    return false;
+    const err = (e as Error)?.message || String(e);
+    console.warn("[snap] leaderboard show failed", err);
+    return { ok: false, error: err };
   }
 }
 
