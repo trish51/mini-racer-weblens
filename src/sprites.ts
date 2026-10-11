@@ -32,6 +32,6 @@ function load(name: string): Promise<void> {
 
 /** Loads every sprite for the given themes plus both car skins. */
 export async function loadSprites(): Promise<void> {
-  const names = [...Object.keys(SPRITES), "car_pearl", "car_gunmetal"];
+  const names = [...Object.keys(SPRITES), "car_magenta", "car_cyan"];
   await Promise.all(names.map(load));
 }

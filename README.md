@@ -32,7 +32,7 @@ Dev URL flags:
 - grades each theme into one palette: Night GP moonlit, Sunset Canyon gradient-mapped dusk, Neon City as drawn
 - builds 64-frame pre-rotated car sheets, so the car stays crisp when it turns
 
-The car skin is set by `CAR_SKIN` in `src/tracks.ts` (`"pearl"` or `"gunmetal"`).
+The car (art/source/car-f1.png) is recoloured into two liveries; pick one with `CAR_SKIN` in `src/tracks.ts` (`"magenta"` or `"cyan"`).
 
 ## Layout
 | File | What |

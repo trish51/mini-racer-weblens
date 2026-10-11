@@ -165,48 +165,54 @@ for theme, (fname, spec) in SHEETS.items():
 CAR_UNITS = 36  # nose-to-tail length in world units
 FRAMES = 64
 
-src = np.asarray(Image.open(os.path.join(SRC, "car-original.jpg")).convert("RGB")).astype(float)
-r_, g_, b_ = src[..., 0], src[..., 1], src[..., 2]
-magenta = np.maximum.reduce([255 - r_, g_, 255 - b_]) < 70
-lab, _ = ndimage.label(magenta)
+# The F1 car (art/source/car-f1.png): true top-down, nose right, on black with stray specks.
+src = np.asarray(Image.open(os.path.join(SRC, "car-f1.png")).convert("RGB")).astype(float)
+near_black = src.max(-1) < 22
+lab, _ = ndimage.label(near_black)
 edge_labels = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
-bgmask = np.isin(lab, list(edge_labels))  # outside the car
-hole = magenta & ~bgmask  # the open cockpit (magenta inside the car)
-fg = ndimage.binary_erosion(~bgmask, iterations=2)
+fg = ~np.isin(lab, list(edge_labels))
+lab2, n2 = ndimage.label(fg)
+sizes = ndimage.sum(fg, lab2, range(1, n2 + 1))
+fg = lab2 == (int(np.argmax(sizes)) + 1)  # keep the car, drop stray lines/specks
+fg = ndimage.binary_fill_holes(fg)
 ys, xs = np.nonzero(fg)
 y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
-car_rgb = src[y0:y1, x0:x1].copy()  # nose already points right
-hole = ndimage.binary_dilation(hole[y0:y1, x0:x1], iterations=2) & fg[y0:y1, x0:x1]
-car_rgb[hole] = [22, 16, 40]  # dark seat, so the cockpit reads even without a Bitmoji
-car_a = ndimage.gaussian_filter(fg[y0:y1, x0:x1].astype(float), 0.7) * 255
+car_rgb = src[y0:y1, x0:x1].copy()
+car_a = ndimage.gaussian_filter(fg[y0:y1, x0:x1].astype(float), 0.6) * 255
 H, W = car_a.shape
-cy_, cx_ = np.nonzero(hole)
+# cockpit = darkest blob in the middle-right of the car (where the driver sits)
+lum = car_rgb.max(-1)
+zone = np.zeros_like(lum, bool)
+zone[int(H * 0.38):int(H * 0.62), int(W * 0.5):int(W * 0.72)] = True
+blob = zone & (lum < 90)
+lab3, n3 = ndimage.label(blob)
+if n3:
+    big = int(np.argmax(ndimage.sum(blob, lab3, range(1, n3 + 1)))) + 1
+    cy_, cx_ = np.nonzero(lab3 == big)
+else:
+    cy_, cx_ = np.array([H / 2]), np.array([W * 0.6])
 cockpit = ((cx_.mean() - W / 2) / W * CAR_UNITS, (cy_.mean() - H / 2) / W * CAR_UNITS)
 
 
-def repaint(rgb, body_fn):
-    """Recolour the purple/pink body paint, keep cyan/orange accents, tyres and outlines."""
-    x = rgb / 255.0
-    mx, mn = x.max(-1), x.min(-1)
-    light = (mx + mn) / 2
-    sat = np.where(mx - mn < 1e-6, 0, (mx - mn) / (1 - np.abs(2 * light - 1) + 1e-6))
-    rr, gg, bb = x[..., 0], x[..., 1], x[..., 2]
-    # hue in degrees
-    hue = np.degrees(np.arctan2(np.sqrt(3) * (gg - bb), 2 * rr - gg - bb)) % 360
-    paint = ((hue >= 255) | (hue <= 10)) & (sat > 0.2) & (light > 0.09)  # keep near-black outlines
-    out = np.where(paint[..., None], body_fn(light)[..., :3], x)
-    return np.clip(out * 255, 0, 255)
+def repaint(rgb, accent_hue):
+    """Green livery -> accent colour, khaki panels -> deep violet, whites -> pearl. Keeps all shading."""
+    im = Image.fromarray(rgb.astype(np.uint8), "RGB").convert("HSV")
+    hsv = np.asarray(im).astype(float)
+    h, sat, v = hsv[..., 0] * 360 / 255, hsv[..., 1] / 255, hsv[..., 2] / 255
+    green = (h > 75) & (h < 170) & (sat > 0.22)
+    khaki = (h >= 30) & (h <= 75) & (sat > 0.12) & (v > 0.25)
+    out = hsv.copy()
+    out[..., 0] = np.where(green, accent_hue / 360 * 255, np.where(khaki, 262 / 360 * 255, out[..., 0]))
+    out[..., 1] = np.where(green, np.clip(sat * 1.15, 0.6, 1) * 255, np.where(khaki, 0.5 * 255, out[..., 1]))
+    out[..., 2] = np.where(green, np.clip(v * 1.45 + 0.08, 0, 1) * 255, np.where(khaki, v * 0.55 * 255, out[..., 2]))
+    res = np.asarray(Image.fromarray(out.astype(np.uint8), "HSV").convert("RGB")).astype(float)
+    # pearl: a faint lavender tint on the whites
+    white = (sat < 0.12) & (v > 0.6)
+    res[white] = np.clip(res[white] + [-2, -4, 6], 0, 255)
+    return res
 
 
-def pearl_fn(l):
-    return np.stack([178 + l * 80, 176 + l * 78, 192 + l * 66], -1) / 255.0
-
-
-def gunmetal_fn(l):
-    return np.stack([62 + l * 120, 68 + l * 124, 80 + l * 136], -1) / 255.0
-
-
-skins = (("pearl", repaint(car_rgb, pearl_fn)), ("gunmetal", repaint(car_rgb, gunmetal_fn)))
+skins = (("magenta", repaint(car_rgb, 342)), ("cyan", repaint(car_rgb, 186)))
 
 car_px_len = CAR_UNITS * PX_PER_UNIT
 cell = int(math.ceil(car_px_len * 1.12)) + 2

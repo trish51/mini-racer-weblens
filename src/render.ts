@@ -367,61 +367,145 @@ export class TrackArt {
     }
   }
 
-  /** Neon City: an elevated highway over a dense night city of rooftops. */
+  /**
+   * Neon City: an elevated highway over a dark city where all colour comes from light.
+   * Drab rooftops; glowing streets with light pools and car light-trails; buildings with height
+   * (roof + one lit wall, warm at street level, cool at the top) — taller downtown near the track;
+   * neon signage; haze on the far city; lamps and corner chevrons on the highway.
+   */
   private paintNeon(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
     const t = this.def.theme;
     const { path } = this;
-    const sky = c.createLinearGradient(0, this.minY, 0, this.minY + this.h);
-    sky.addColorStop(0, "#170b3a");
-    sky.addColorStop(1, "#0a0422");
-    c.fillStyle = sky;
+    // streets = the base; blocks sit on top
+    c.fillStyle = "#0f0b1e";
     c.fillRect(this.minX, this.minY, this.w, this.h);
+    const B = 96, ST = 20;
+    const gx0 = Math.floor(this.minX / B) * B, gy0 = Math.floor(this.minY / B) * B;
+    const gx1 = this.minX + this.w, gy1 = this.minY + this.h;
 
-    // city blocks separated by dark streets with faint lane markings
-    const B = 90, ST = 16;
-    const x0 = Math.floor(this.minX / B) * B, y0 = Math.floor(this.minY / B) * B;
-    c.strokeStyle = "rgba(255,42,109,0.18)";
-    c.lineWidth = 1;
-    c.setLineDash([6, 8]);
-    for (let x = x0; x < this.minX + this.w; x += B) {
-      c.beginPath(); c.moveTo(x + B - ST / 2, this.minY); c.lineTo(x + B - ST / 2, this.minY + this.h); c.stroke();
-    }
-    for (let y = y0; y < this.minY + this.h; y += B) {
-      c.beginPath(); c.moveTo(this.minX, y + B - ST / 2); c.lineTo(this.minX + this.w, y + B - ST / 2); c.stroke();
-    }
-    c.setLineDash([]);
-    for (let bx = x0; bx < this.minX + this.w; bx += B) {
-      for (let by = y0; by < this.minY + this.h; by += B) {
-        const w = B - ST, h = B - ST;
-        c.fillStyle = "#120a2c"; // sidewalk / block base
-        c.fillRect(bx, by, w, h);
-        // split the block into 1-4 buildings
-        const splits = r() < 0.35 ? [[0, 0, w, h]] : r() < 0.5 ? [[0, 0, w / 2 - 2, h], [w / 2 + 2, 0, w / 2 - 2, h]]
-          : [[0, 0, w / 2 - 2, h / 2 - 2], [w / 2 + 2, 0, w / 2 - 2, h / 2 - 2], [0, h / 2 + 2, w / 2 - 2, h / 2 - 2], [w / 2 + 2, h / 2 + 2, w / 2 - 2, h / 2 - 2]];
-        for (const [sx, sy, sw, sh] of splits) building(c, bx + sx + 2, by + sy + 2, sw - 4, sh - 4, r);
+    // street light pools at intersections + light trails along street segments
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    for (let x = gx0; x < gx1 + B; x += B) {
+      for (let y = gy0; y < gy1 + B; y += B) {
+        const ix = x - ST / 2, iy = y - ST / 2;
+        const warm = r() < 0.65;
+        const g = c.createRadialGradient(ix, iy, 0, ix, iy, 48);
+        g.addColorStop(0, warm ? "rgba(255,138,61,0.2)" : "rgba(255,42,109,0.18)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        c.fillStyle = g;
+        c.fillRect(ix - 48, iy - 48, 96, 96);
+        // light trails: red tail-lights one lane, warm headlights the other
+        for (const horiz of [true, false]) {
+          if (r() > 0.4) continue;
+          const len = B * (0.4 + r() * 0.6), start = r() * (B - len);
+          for (const [off, col] of [[-3, "255,60,90"], [3, "255,236,200"]] as const) {
+            const ax = horiz ? ix + start : ix + off, ay = horiz ? iy + off : iy + start;
+            const bx = horiz ? ax + len : ax, by = horiz ? ay : ay + len;
+            c.strokeStyle = `rgba(${col},0.12)`;
+            c.lineWidth = 4;
+            c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke();
+            c.strokeStyle = `rgba(${col},0.55)`;
+            c.lineWidth = 1.2;
+            c.beginPath(); c.moveTo(ax, ay); c.lineTo(bx, by); c.stroke();
+          }
+        }
       }
     }
-    // a few hero props on rooftops away from the road
-    this.scatter(c, r, ["neon_building", "neon_tower", "neon_billboard"], 16, R + E + 40, 260);
-    this.scatter(c, r, ["neon_holo", "neon_ac"], 18, R + E + 30, 200);
+    c.restore();
 
-    // the highway: soft shadow on the city below, support pillars, deck
+    // lots: each block split into 1-4 buildings; taller closer to the track (downtown)
+    const lots: { x: number; y: number; w: number; h: number; H: number }[] = [];
+    for (let bx = gx0; bx < gx1; bx += B) {
+      for (let by = gy0; by < gy1; by += B) {
+        const w = B - ST, h = B - ST;
+        const split = r();
+        const parts = split < 0.3 ? [[0, 0, w, h]] : split < 0.65 ? [[0, 0, w / 2 - 2, h], [w / 2 + 2, 0, w / 2 - 2, h]]
+          : [[0, 0, w / 2 - 2, h / 2 - 2], [w / 2 + 2, 0, w / 2 - 2, h / 2 - 2], [0, h / 2 + 2, w / 2 - 2, h / 2 - 2], [w / 2 + 2, h / 2 + 2, w / 2 - 2, h / 2 - 2]];
+        for (const [sx, sy, sw, sh] of parts) {
+          const x = bx + sx, y = by + sy;
+          const d = this.path.closest(x + sw / 2, y + sh / 2, -1, 0).dist;
+          const f = Math.max(0, 1 - d / 520);
+          const H = Math.min(sh * 0.6, 5 + 30 * f * (0.55 + 0.45 * r()) + r() * 5);
+          lots.push({ x, y, w: sw, h: sh, H });
+        }
+      }
+    }
+    // cast shadows first (sun/sky glow from the top-left), then bodies from back (north) to front
+    c.fillStyle = "rgba(2,0,8,0.45)";
+    for (const L of lots) c.fillRect(L.x + L.H * 0.45, L.y + L.H * 0.4, L.w, L.h);
+    lots.sort((a, b) => a.y + a.h - (b.y + b.h));
+    for (const L of lots) tower(c, L.x, L.y, L.w, L.h, L.H, r);
+
+    // hero props on rooftops near the track
+    this.scatter(c, r, ["neon_billboard", "neon_tower", "neon_building"], 12, R + E + 40, 220);
+    this.scatter(c, r, ["neon_holo", "neon_ac"], 16, R + E + 30, 200);
+
+    // haze: the far city fades back, the track corridor stays crisp
+    const fog = document.createElement("canvas");
+    fog.width = c.canvas.width;
+    fog.height = c.canvas.height;
+    const fc = fog.getContext("2d")!;
+    fc.setTransform(S, 0, 0, S, -this.minX * S, -this.minY * S);
+    fc.fillStyle = "rgba(24,10,52,0.6)";
+    fc.fillRect(this.minX, this.minY, this.w, this.h);
+    fc.globalCompositeOperation = "destination-out";
+    fc.lineJoin = "round";
+    fc.lineCap = "round";
+    for (const [extra, a] of [[560, 0.2], [420, 0.3], [300, 0.45], [200, 0.65], [110, 1]] as const) {
+      fc.beginPath();
+      path.pts.forEach((p, i) => (i ? fc.lineTo(p.x, p.y) : fc.moveTo(p.x, p.y)));
+      fc.closePath();
+      fc.strokeStyle = `rgba(0,0,0,${a})`;
+      fc.lineWidth = (R + E) * 2 + extra;
+      fc.stroke();
+    }
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.drawImage(fog, 0, 0);
+    c.restore();
+
+    // the highway: shadow on the city, pillars, deck side wall, deck
     for (const [w, a] of [[(R + E) * 2 + 26, 0.18], [(R + E) * 2 + 12, 0.25], [(R + E) * 2, 0.3]] as const) {
       c.save();
       c.translate(18, 24);
       this.strokePath(c, w, `rgba(0,0,8,${a})`);
       c.restore();
     }
-    const step = Math.round(150 / (path.length / path.n));
-    for (let i = 0; i < path.n; i += step) {
+    const pstep = Math.round(150 / (path.length / path.n));
+    for (let i = 0; i < path.n; i += pstep) {
       const p = path.pts[i];
       c.fillStyle = "#07031a";
-      c.fillRect(p.x + 4, p.y + 6, 12, 14);
-      c.fillStyle = "rgba(5,217,232,0.6)";
-      c.fillRect(p.x + 8, p.y + 16, 4, 2);
+      c.fillRect(p.x + 4, p.y + 6, 12, 16);
     }
+    c.save();
+    c.translate(0, 9); // deck thickness, visible on the south side
+    this.strokePath(c, (R + E) * 2 + 8, "#1d1238");
+    c.restore();
     this.strokePath(c, (R + E) * 2 + 8, "#05030c"); // deck lip
     this.strokePath(c, (R + E) * 2, this.noise(c, "neon_asphalt", [24, 19, 40], 9, 7, 0));
+    // lamp posts on the deck edge, throwing warm pools onto the road
+    const lstep = Math.round(130 / (path.length / path.n));
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    for (let i = 0, k = 0; i < path.n; i += lstep, k++) {
+      const side = k % 2 ? 1 : -1;
+      const p = path.pts[i], n = path.nrm[i];
+      const x = p.x + n.x * (R + E - 12) * side, y = p.y + n.y * (R + E - 12) * side;
+      const g = c.createRadialGradient(x, y, 0, x, y, 30);
+      g.addColorStop(0, "rgba(255,214,170,0.16)");
+      g.addColorStop(1, "rgba(255,214,170,0)");
+      c.fillStyle = g;
+      c.fillRect(x - 30, y - 30, 60, 60);
+    }
+    c.restore();
+    for (let i = 0, k = 0; i < path.n; i += lstep, k++) {
+      const side = k % 2 ? 1 : -1;
+      const p = path.pts[i], n = path.nrm[i];
+      const x = p.x + n.x * (R + E + 4) * side, y = p.y + n.y * (R + E + 4) * side;
+      c.fillStyle = "#05030c"; c.fillRect(x - 2.5, y - 2.5, 5, 5);
+      c.fillStyle = "#ffe6c4"; c.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
+    }
     // lane dashes
     this.trace(c);
     c.setLineDash([12, 16]);
@@ -450,6 +534,20 @@ export class TrackArt {
       c.lineWidth = 3.2;
       c.stroke();
       c.setLineDash([]);
+    }
+    // neon chevron boards on the outside of tight corners, pointing the way
+    const boards: [number, number][] = [];
+    for (let i = 0; i < path.n; i++) {
+      const Rc = this.curv[i];
+      if (Math.abs(Rc) > 130) continue;
+      const side = -Math.sign(Rc);
+      const p = path.pts[i], n = path.nrm[i];
+      const off = R + E + 16;
+      const x = p.x + n.x * off * side, y = p.y + n.y * off * side;
+      if (boards.some(([bx, by]) => Math.hypot(bx - x, by - y) < 140)) continue;
+      if (this.path.closest(x, y, -1, 0).dist < R + E + 8) continue;
+      boards.push([x, y]);
+      chevrons(c, x, y, Math.atan2(-n.x, n.y), t.edgeA);
     }
   }
 
@@ -646,47 +744,107 @@ function tree(c: CanvasRenderingContext2D, x: number, y: number, rad: number): v
   c.beginPath(); c.arc(x - rad * 0.35, y - rad * 0.35, rad * 0.32, 0, Math.PI * 2); c.fill();
 }
 
-/** Night rooftop seen from above, with a cast shadow for height and neon/rooftop details. */
-function building(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: () => number): void {
-  if (w < 8 || h < 8) return;
-  const ht = 4 + r() * 12;
-  c.fillStyle = "rgba(0,0,10,0.45)";
-  c.fillRect(x + ht * 0.5, y + ht * 0.7, w, h);
-  const roofs = ["#241852", "#2c1d60", "#1d1446", "#2a1a52"];
+/** A city building seen from above: dark roof plus one lit wall (warm at the street, cool on top). */
+function tower(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, H: number, r: () => number): void {
+  if (w < 8 || h < 10) return;
+  const roofH = h - H;
+  // wall facing the viewer, lit from the street below
+  const g = c.createLinearGradient(0, y + roofH, 0, y + h);
+  g.addColorStop(0, "#14112a");
+  g.addColorStop(1, "#3a1a3e");
+  c.fillStyle = g;
+  c.fillRect(x, y + roofH, w, H);
+  const winCols = ["#ffd36b", "#ffd36b", "#ffd36b", "#9ff6ff", "#ff7bb0"];
+  for (let yy = y + roofH + 2.2; yy < y + h - 2.5; yy += 3.4) {
+    for (let xx = x + 2; xx < x + w - 2.5; xx += 3.4) {
+      if (r() < 0.42) {
+        c.fillStyle = winCols[Math.floor(r() * winCols.length)];
+        c.globalAlpha = 0.55 + r() * 0.45;
+        c.fillRect(xx, yy, 1.7, 1.7);
+      }
+    }
+  }
+  c.globalAlpha = 1;
+  c.fillStyle = "rgba(255,130,80,0.45)"; // street light hitting the base
+  c.fillRect(x, y + h - 1.4, w, 1.4);
+  // neon sign on the wall
+  if (H > 10 && r() < 0.3) {
+    const cols = ["255,42,109", "5,217,232", "255,138,61"];
+    const col = cols[Math.floor(r() * cols.length)];
+    const sw = w * (0.3 + r() * 0.35), sx = x + r() * (w - sw), sy = y + roofH + 2 + r() * (H - 7);
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    const gg = c.createRadialGradient(sx + sw / 2, sy + 1.5, 0, sx + sw / 2, sy + 1.5, sw * 0.9);
+    gg.addColorStop(0, `rgba(${col},0.35)`);
+    gg.addColorStop(1, `rgba(${col},0)`);
+    c.fillStyle = gg;
+    c.fillRect(sx - sw, sy - sw, sw * 3, sw * 2 + 3);
+    c.restore();
+    c.fillStyle = `rgb(${col})`;
+    c.fillRect(sx, sy, sw, 3);
+  }
+  // roof
+  if (roofH <= 0) return;
+  const roofs = ["#1a1830", "#1e1b36", "#16142a", "#211d3a"];
   c.fillStyle = roofs[Math.floor(r() * roofs.length)];
-  c.fillRect(x, y, w, h);
-  c.fillStyle = "rgba(255,255,255,0.08)";
-  c.fillRect(x, y, w, 1.5);
-  c.fillRect(x, y, 1.5, h);
-  c.fillStyle = "rgba(0,0,0,0.3)";
-  c.fillRect(x, y + h - 1.5, w, 1.5);
-  c.fillRect(x + w - 1.5, y, 1.5, h);
-  // rooftop units
+  c.fillRect(x, y, w, roofH);
+  c.fillStyle = "rgba(255,255,255,0.07)";
+  c.fillRect(x, y, w, 1.2);
+  c.fillRect(x, y, 1.2, roofH);
   const units = Math.floor(r() * 4);
   for (let i = 0; i < units; i++) {
-    const uw = 4 + r() * 6, uh = 4 + r() * 6;
-    const ux = x + 3 + r() * Math.max(1, w - uw - 6), uy = y + 3 + r() * Math.max(1, h - uh - 6);
-    c.fillStyle = "#3a2c70";
+    const uw = 3 + r() * 6, uh = 3 + r() * 5;
+    if (roofH < uh + 4) break;
+    const ux = x + 2 + r() * Math.max(1, w - uw - 4), uy = y + 2 + r() * Math.max(1, roofH - uh - 4);
+    c.fillStyle = "#2a2648";
     c.fillRect(ux, uy, uw, uh);
-    c.fillStyle = "rgba(0,0,0,0.35)";
-    c.fillRect(ux + 1, uy + uh, uw, 1.5);
+    c.fillStyle = "rgba(0,0,0,0.4)";
+    c.fillRect(ux + 1, uy + uh, uw, 1.2);
   }
-  // little lights
-  const lights = ["#ffd319", "#05d9e8", "#ff2a6d"];
-  for (let i = 0; i < 2 + r() * 4; i++) {
-    c.fillStyle = lights[Math.floor(r() * 3)];
-    c.fillRect(x + 2 + r() * (w - 4), y + 2 + r() * (h - 4), 1.6, 1.6);
+  if (roofH > 14 && r() < 0.35) { // water tank
+    const tx = x + 4 + r() * (w - 8), ty = y + 4 + r() * (roofH - 8);
+    c.fillStyle = "#2a2648";
+    c.beginPath(); c.arc(tx, ty, 3, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = "rgba(0,0,0,0.4)";
+    c.lineWidth = 0.8;
+    c.stroke();
   }
-  // some buildings get a neon roof trim
-  if (r() < 0.16) {
-    const col = r() < 0.5 ? "5,217,232" : "255,42,109";
-    c.strokeStyle = `rgba(${col},0.35)`;
-    c.lineWidth = 4;
-    c.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    c.strokeStyle = `rgba(${col},1)`;
-    c.lineWidth = 1.2;
-    c.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  if (r() < 0.25) { // aircraft warning light
+    c.fillStyle = "#ff3355";
+    c.fillRect(x + w - 3, y + 1.5, 1.6, 1.6);
   }
+}
+
+/** Neon chevron board (">>>") pointing along `angle`. */
+function chevrons(c: CanvasRenderingContext2D, x: number, y: number, angle: number, color: string): void {
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  c.fillStyle = "rgba(2,0,8,0.5)";
+  c.fillRect(-14 + 2, -7 + 3, 28, 14);
+  c.fillStyle = "#0b0718";
+  c.fillRect(-14, -7, 28, 14);
+  c.strokeStyle = "#2a2050";
+  c.lineWidth = 1;
+  c.strokeRect(-14, -7, 28, 14);
+  const draw = (lw: number, col: string) => {
+    c.strokeStyle = col;
+    c.lineWidth = lw;
+    c.lineCap = "square";
+    c.lineJoin = "miter";
+    for (const dx of [-7, 0, 7]) {
+      c.beginPath();
+      c.moveTo(dx - 3, -4);
+      c.lineTo(dx + 2, 0);
+      c.lineTo(dx - 3, 4);
+      c.stroke();
+    }
+  };
+  c.globalCompositeOperation = "lighter";
+  draw(5, color + "55");
+  c.globalCompositeOperation = "source-over";
+  draw(1.8, color);
+  c.restore();
 }
 
 // ---------------------------------------------------------------- car sprites
@@ -706,7 +864,7 @@ function tinted(src: Img, color: string, alpha: number): HTMLCanvasElement {
   return cv;
 }
 
-export function prepareCar(skin: "pearl" | "gunmetal"): void {
+export function prepareCar(skin: "magenta" | "cyan"): void {
   const img = IMG[`car_${skin}`];
   if (!img) return;
   const body = document.createElement("canvas");

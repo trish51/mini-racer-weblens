@@ -199,10 +199,10 @@
   "cols": 8,
   "cell": 51,
   "units": 36,
-  "widthUnits": 18.5,
+  "widthUnits": 16.2,
   "cockpit": [
-   -0.95,
-   -0.81
+   3.13,
+   -0.14
   ]
  }
 }

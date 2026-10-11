@@ -83,8 +83,8 @@ export const DEFAULT_TUNING = {
 
 export const KPH_SCALE = 0.8;
 
-/** Car skin: "pearl" (default) or "gunmetal". Dev setting only, not shown in the game. */
-export const CAR_SKIN: "pearl" | "gunmetal" = "pearl";
+/** Car livery: "magenta" (default) or "cyan". Dev setting only, not shown in the game. */
+export const CAR_SKIN: "magenta" | "cyan" = "magenta";
 
 /** How far behind the start line the car spawns (world units). */
 export const START_BEHIND = 36;
