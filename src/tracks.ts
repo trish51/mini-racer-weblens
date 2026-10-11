@@ -2,6 +2,16 @@
 // in world units, listed in driving order. The first point is the start/finish line.
 import { P } from "./track";
 
+export interface Theme {
+  style: "raceway" | "neon" | "canyon"; // decides how edges + props are drawn
+  ground: string;
+  ground2: string; // secondary ground (stripes / grid / dither)
+  road: string;
+  edgeA: string;
+  edgeB: string;
+  accent: string; // UI + minimap colour for this track
+}
+
 export interface TrackDef {
   id: string;
   name: string;
@@ -10,13 +20,13 @@ export interface TrackDef {
   edge: number; // sandy band (slow) before the wall
   laps: number;
   medals: { gold: number; silver: number; bronze: number }; // ms
-  theme: { ground: string; road: string; edge: string; tree: string };
+  theme: Theme;
 }
 
 export const TRACKS: TrackDef[] = [
   {
-    id: "speedway",
-    name: "Speedway",
+    id: "raceway",
+    name: "Raceway",
     points: [
       { x: -500, y: 150 }, { x: 0, y: 220 }, { x: 500, y: 150 }, { x: 600, y: 0 },
       { x: 500, y: -150 }, { x: 0, y: -220 }, { x: -500, y: -150 }, { x: -600, y: 0 },
@@ -25,11 +35,11 @@ export const TRACKS: TrackDef[] = [
     edge: 12,
     laps: 1,
     medals: { gold: 10100, silver: 11000, bronze: 12700 },
-    theme: { ground: "#1d3b2a", road: "#4a4f5c", edge: "#e9e4d8", tree: "#2f7d46" },
+    theme: { style: "raceway", ground: "#1c6b45", ground2: "#22804f", road: "#34324a", edgeA: "#ff2a6d", edgeB: "#f4f0ff", accent: "#ffd319" },
   },
   {
-    id: "dirtloop",
-    name: "Dirt Loop",
+    id: "neoncity",
+    name: "Neon City",
     points: [
       { x: -300, y: 250 }, { x: -50, y: 300 }, { x: 100, y: 120 }, { x: 350, y: 60 }, { x: 420, y: -150 },
       { x: 250, y: -280 }, { x: 30, y: -200 }, { x: -250, y: -280 }, { x: -420, y: -50 },
@@ -38,11 +48,11 @@ export const TRACKS: TrackDef[] = [
     edge: 10,
     laps: 1,
     medals: { gold: 8550, silver: 9300, bronze: 10800 },
-    theme: { ground: "#121a2e", road: "#7a5a3e", edge: "#e8c9a0", tree: "#3f8f4a" },
+    theme: { style: "neon", ground: "#12082b", ground2: "#3a1470", road: "#0b0718", edgeA: "#05d9e8", edgeB: "#ff2a6d", accent: "#05d9e8" },
   },
   {
-    id: "hairpins",
-    name: "Hairpins",
+    id: "canyon",
+    name: "Canyon Run",
     points: [
       { x: -400, y: 200 }, { x: -200, y: 300 }, { x: 0, y: 150 }, { x: 200, y: 300 }, { x: 400, y: 200 },
       { x: 400, y: -200 }, { x: 200, y: -300 }, { x: 150, y: -80 }, { x: -50, y: -300 }, { x: -300, y: -280 },
@@ -51,7 +61,7 @@ export const TRACKS: TrackDef[] = [
     edge: 10,
     laps: 1,
     medals: { gold: 10400, silver: 11400, bronze: 13200 },
-    theme: { ground: "#2b1f17", road: "#5e4632", edge: "#d9b98c", tree: "#6b8f3a" },
+    theme: { style: "canyon", ground: "#c4573a", ground2: "#a9442f", road: "#eba46a", edgeA: "#5c1d33", edgeB: "#8a3330", accent: "#ff8a3d" },
   },
 ];
 

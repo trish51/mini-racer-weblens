@@ -16,7 +16,7 @@ export class Gauge {
   }
 
   resize(): void {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = 0.5; // half resolution -> chunky pixels when CSS scales it up
     this.w = this.canvas.clientWidth || 168;
     this.h = this.canvas.clientHeight || 124;
     this.canvas.width = Math.round(this.w * dpr);
@@ -40,18 +40,18 @@ export class Gauge {
     c.arc(cx, cy, R, START - 0.08, START + SWEEP + 0.08);
     c.lineTo(cx, cy);
     c.closePath();
-    c.fillStyle = "rgba(10, 13, 25, 0.82)";
+    c.fillStyle = "rgba(18, 6, 43, 0.9)";
     c.fill();
 
     // red zone
     c.beginPath();
     c.arc(cx, cy, R - 5, ang(210), ang(MAX_KPH));
-    c.strokeStyle = "#f25c5c";
-    c.lineWidth = 5;
+    c.strokeStyle = "#ff2a6d";
+    c.lineWidth = 6;
     c.stroke();
 
     // ticks + numbers
-    c.font = "800 9px system-ui, sans-serif";
+    c.font = "18px VT323, monospace";
     c.textAlign = "center";
     c.textBaseline = "middle";
     for (let k = 0; k <= MAX_KPH; k += 10) {
@@ -61,11 +61,11 @@ export class Gauge {
       c.beginPath();
       c.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
       c.lineTo(cx + Math.cos(a) * (R - 3), cy + Math.sin(a) * (R - 3));
-      c.strokeStyle = major ? "#f4f5f8" : "rgba(244,245,248,0.45)";
-      c.lineWidth = major ? 2 : 1;
+      c.strokeStyle = major ? "#05d9e8" : "rgba(5,217,232,0.45)";
+      c.lineWidth = major ? 3 : 2;
       c.stroke();
       if (major) {
-        c.fillStyle = "rgba(244,245,248,0.75)";
+        c.fillStyle = "#f4f0ff";
         c.fillText(String(k), cx + Math.cos(a) * (R - 23), cy + Math.sin(a) * (R - 23));
       }
     }
@@ -75,21 +75,21 @@ export class Gauge {
     c.beginPath();
     c.moveTo(cx - Math.cos(a) * 8, cy - Math.sin(a) * 8);
     c.lineTo(cx + Math.cos(a) * (R - 8), cy + Math.sin(a) * (R - 8));
-    c.strokeStyle = "#f25c5c";
-    c.lineWidth = 3;
-    c.lineCap = "round";
+    c.strokeStyle = "#ffd319";
+    c.lineWidth = 4;
+    c.lineCap = "square";
     c.stroke();
     c.beginPath();
     c.arc(cx, cy, 5, 0, Math.PI * 2);
-    c.fillStyle = "#f4f5f8";
+    c.fillStyle = "#ff2a6d";
     c.fill();
 
     // digital readout
-    c.fillStyle = "#f5c542";
-    c.font = "900 17px system-ui, sans-serif";
+    c.fillStyle = "#ffd319";
+    c.font = "30px VT323, monospace";
     c.fillText(String(Math.round(kph)), cx, cy + 20);
-    c.fillStyle = "rgba(244,245,248,0.55)";
-    c.font = "800 8px system-ui, sans-serif";
+    c.fillStyle = "#9a86c9";
+    c.font = "16px VT323, monospace";
     c.fillText("KPH", cx, cy + 32);
   }
 }

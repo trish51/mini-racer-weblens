@@ -1,9 +1,11 @@
 // main.ts — game flow: menu -> countdown -> race -> results.
 // Car always accelerates; hold the LEFT half of the screen to steer left, RIGHT half to steer right.
+import "@fontsource/press-start-2p/latin-400.css";
+import "@fontsource/vt323/latin-400.css";
 import "./style.css";
 import { TrackPath, CarState, LapTracker, stepCar } from "./track";
 import { TRACKS, DEFAULT_TUNING, KPH_SCALE, TrackDef } from "./tracks";
-import { Renderer, TrackArt, Camera, CarPose } from "./render";
+import { Renderer, TrackArt, Camera, CarPose, CarDraw, drawMinimap } from "./render";
 import * as snap from "./snap";
 import * as sfx from "./audio";
 import { Gauge } from "./gauge";
@@ -13,8 +15,7 @@ import { Gauge } from "./gauge";
 type State = "menu" | "countdown" | "racing" | "paused" | "results";
 const STEP = 1 / 120; // fixed physics step
 const GHOST_HZ = 30;
-const VIEW_UNITS = 300; // world units visible across the screen while racing
-const CAR_COLOR = "#e53935";
+const DUST: Record<string, string> = { raceway: "#d8f5d0", neon: "#ffd319", canyon: "#f2b27a" };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -45,7 +46,7 @@ let raceTime = 0;
 let countdown = 0;
 let goTimer = 0;
 let accumulator = 0;
-let cam: Camera = { x: 0, y: 0, zoom: 1 };
+let cam: Camera = { x: 0, y: 0 };
 let recording: number[] = [];
 let recordClock = 0;
 let lastSkid: { l: [number, number]; r: [number, number] } | null = null;
@@ -113,7 +114,6 @@ function selectTrack(i: number): void {
   trackIdx = Math.max(0, Math.min(TRACKS.length - 1, i));
   def = TRACKS[trackIdx];
   path = paths[trackIdx];
-  cam = renderer.fitCamera(art(trackIdx));
   renderMenu();
 }
 
@@ -132,6 +132,8 @@ function renderMenu(): void {
       `<span class="m-silver ${have >= 2 ? "got" : ""}">● ${fmt(t.medals.silver)}</span>` +
       `<span class="m-bronze ${have >= 1 ? "got" : ""}">● ${fmt(t.medals.bronze)}</span>`
     : `<div class="locked">Get bronze on ${TRACKS[trackIdx - 1].name} to unlock</div>`;
+  drawMinimap($<HTMLCanvasElement>("minimap"), path, t.theme.accent, !open);
+  $("trackName").style.color = open ? t.theme.accent : "";
   ($("startBtn") as HTMLButtonElement).disabled = !open;
   ($("prevTrack") as HTMLButtonElement).disabled = trackIdx === 0;
   ($("nextTrack") as HTMLButtonElement).disabled = trackIdx === TRACKS.length - 1;
@@ -178,7 +180,7 @@ function startRace(): void {
   recordClock = 0;
   lastSkid = null;
   pointers.clear();
-  cam = { x: car.x, y: car.y, zoom: renderer.zoomFor(VIEW_UNITS) };
+  cam = { x: car.x, y: car.y };
   state = "countdown";
   setScreen("hud");
   show("countdown", true);
@@ -280,7 +282,7 @@ function physicsStep(dt: number): void {
     a.skid(lastSkid.r[0], lastSkid.r[1], r[0], r[1], alpha);
   }
   lastSkid = skidding ? { l, r } : null;
-  if ((res.onEdge || res.hitWall) && Math.random() < 0.5) renderer.addDust(l[0], l[1], car.heading, def.theme.edge);
+  if ((res.onEdge || res.hitWall) && Math.random() < 0.5) renderer.addDust(l[0], l[1], car.heading, DUST[def.theme.style]);
   if (res.hitWall && navigator.userActivation?.hasBeenActive) navigator.vibrate?.(15);
 
   if (laps.update(car.trackIdx, path.n) && laps.lapsDone >= def.laps) finishRace();
@@ -397,20 +399,21 @@ function frame(now: number): void {
     const k = 1 - Math.exp(-6 * dt);
     cam.x += (tx - cam.x) * k;
     cam.y += (ty - cam.y) * k;
-    cam.zoom = renderer.zoomFor(VIEW_UNITS);
     if ((hudThrottle += dt) > 1 / 30 || state === "countdown") {
       hudThrottle = 0;
       updateHud();
     }
   }
 
-  const cars: { pose: CarPose; color: string; alpha: number; face?: HTMLImageElement | null }[] = [];
+  const cars: CarDraw[] = [];
   if (state !== "menu") {
     const gp = ghostPose(state === "countdown" ? 0 : raceTime);
-    if (gp) cars.push({ pose: gp, color: "#ffffff", alpha: 0.35 });
-    cars.push({ pose: car, color: CAR_COLOR, alpha: 1, face });
+    if (gp) cars.push({ pose: gp, body: "#05d9e8", stripe: "#f4f0ff", alpha: 0.4 });
+    cars.push({ pose: car, body: "#ff2a6d", stripe: "#05d9e8", alpha: 1, face });
+    renderer.drawRace(art(trackIdx), cam, cars, dt);
+  } else {
+    renderer.drawSynthwave(now / 1000);
   }
-  renderer.draw(art(trackIdx), cam, cars, dt);
   requestAnimationFrame(frame);
 }
 
@@ -437,7 +440,7 @@ window.addEventListener("pointercancel", release);
 window.addEventListener("contextmenu", (e) => e.preventDefault());
 window.addEventListener("resize", () => {
   renderer.resize();
-  if (state === "menu") cam = renderer.fitCamera(art(trackIdx));
+  if (state === "menu") renderMenu();
 });
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
