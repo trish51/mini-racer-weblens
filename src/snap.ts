@@ -4,6 +4,16 @@ import snapchat from "@snap/web-lens-api";
 
 let ready = false;
 
+// Snapchat bounds how many bridge calls can be in flight (a burst rejects), and the finish line
+// used to fire a ghost save, a progress save and the leaderboard submit at once. Every write
+// now goes through this one chain, so exactly one call is in flight at a time.
+let chain: Promise<unknown> = Promise.resolve();
+function queued<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => undefined);
+  return run;
+}
+
 export async function initSnap(): Promise<void> {
   sniffBridge();
   try {
@@ -48,7 +58,7 @@ export async function save(key: string, value: unknown): Promise<void> {
   }
   if (!has("storage")) return;
   try {
-    await snapchat.storage.set(key, value);
+    await queued(() => snapchat.storage.set(key, value));
   } catch (e) {
     console.warn("[snap] storage.set failed", key, e);
   }
@@ -124,7 +134,7 @@ async function trySubmit(score: number, ordering: "ascending" | undefined): Prom
   const t0 = Date.now();
   try {
     const params = ordering ? { score, ordering } : { score };
-    const r = await snapchat.leaderboards.submitScore(params);
+    const r = await queued(() => snapchat.leaderboards.submitScore(params));
     await new Promise((res) => setTimeout(res, 30)); // let the sniffer see the reply
     const rep = lastBoardReply(t0);
     const inner = rep?.payload?.ok;
@@ -159,7 +169,7 @@ export async function showLeaderboard(totalMs?: number): Promise<SubmitResult> {
   let sub: SubmitResult = { ok: true };
   if (totalMs) sub = await submitChampionship(totalMs);
   try {
-    await snapchat.leaderboards.show();
+    await queued(() => snapchat.leaderboards.show());
     return sub;
   } catch (e) {
     const err = (e as Error)?.message || String(e);

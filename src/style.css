@@ -239,3 +239,5 @@ canvas#game {
 #menuBoardStatus { text-align: center; font-size: 12px; margin-top: 10px; }
 .board-status.good { color: var(--good); } .board-status.bad { color: var(--bad); }
 .hint b { color: var(--cyan); }
+
+.build-tag { text-align: center; font-size: 10px; color: var(--muted); opacity: 0.6; margin-top: 8px; letter-spacing: 1px; }
