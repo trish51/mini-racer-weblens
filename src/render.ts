@@ -336,7 +336,7 @@ export class TrackArt {
     this.strokePath(c, (R + E) * 2 + 14, "rgba(4,2,16,0.4)");
     this.strokePath(c, (R + E) * 2, t.edgeB);
     for (const side of [1, -1]) this.band(c, R, R + E, side, (i) => (Math.floor(i / 3) % 2 ? t.edgeA : null));
-    this.strokePath(c, R * 2, this.noise(c, "gp_asphalt", [27, 27, 48], 10, 3));
+    this.strokePath(c, R * 2, this.noise(c, "gp_asphalt", [27, 27, 48], 10, 3, 0));
     for (const side of [1, -1]) {
       this.trace(c, R - 4, side);
       c.strokeStyle = "rgba(220,225,255,0.5)";
@@ -421,17 +421,7 @@ export class TrackArt {
       c.fillRect(p.x + 8, p.y + 16, 4, 2);
     }
     this.strokePath(c, (R + E) * 2 + 8, "#05030c"); // deck lip
-    this.strokePath(c, (R + E) * 2, this.noise(c, "neon_asphalt", [24, 19, 40], 9, 7));
-    // wet reflections of the rails
-    c.save();
-    c.globalCompositeOperation = "lighter";
-    for (const [side, col] of [[1, "5,217,232"], [-1, "255,42,109"]] as const) {
-      this.trace(c, R + E - 10, side);
-      c.strokeStyle = `rgba(${col},0.08)`;
-      c.lineWidth = 16;
-      c.stroke();
-    }
-    c.restore();
+    this.strokePath(c, (R + E) * 2, this.noise(c, "neon_asphalt", [24, 19, 40], 9, 7, 0));
     // lane dashes
     this.trace(c);
     c.setLineDash([12, 16]);
@@ -439,47 +429,132 @@ export class TrackArt {
     c.lineWidth = 1.8;
     c.stroke();
     c.setLineDash([]);
-    // neon barrier rails: glow + bright core + posts
-    for (const [side, col] of [[1, t.edgeA], [-1, t.edgeB]] as const) {
+    // neon barrier rails: light that falls off smoothly onto the road and the deck edge
+    for (const [side, rgb] of [[1, "5,217,232"], [-1, "255,42,109"]] as const) {
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      for (let i = 9; i >= 1; i--) {
+        this.trace(c, R + E - 1, side);
+        c.strokeStyle = `rgba(${rgb},${(0.16 * Math.pow(1 - i / 10, 2)).toFixed(3)})`;
+        c.lineWidth = 2 + i * 4.5;
+        c.stroke();
+      }
+      c.restore();
       this.trace(c, R + E - 1, side);
-      c.strokeStyle = col + "40";
-      c.lineWidth = 9;
-      c.stroke();
-      c.strokeStyle = col;
-      c.lineWidth = 2.6;
+      c.strokeStyle = `rgb(${rgb})`;
+      c.lineWidth = 2.4;
       c.stroke();
       this.trace(c, R + E - 1, side);
       c.setLineDash([2, 16]);
       c.strokeStyle = "#f4f0ff";
-      c.lineWidth = 3.4;
+      c.lineWidth = 3.2;
       c.stroke();
       c.setLineDash([]);
     }
   }
 
-  /** Sunset Canyon: a sand road on a mesa, gravel rim, then cliffs dropping into a purple chasm. */
+  /**
+   * Sunset Canyon, done the classic top-down way: a smooth packed-sand road on the canyon floor
+   * whose edges blend softly into loose sand, a rock + fence line marking the barrier, and the
+   * canyon itself as raised mesas (sunlit top, one dark cliff face, soft cast shadow).
+   */
   private paintCanyon(c: CanvasRenderingContext2D, r: () => number, R: number, E: number): void {
-    const W = 24;
-    this.scatter(c, r, ["canyon_rocks", "canyon_boulder"], 26, R + E + W * 2 + 8, 120, true);
-    this.scatter(c, r, ["canyon_cactus", "canyon_prickly", "canyon_tumbleweed"], 40, R + E + W * 2 + 8, 140);
-    // each layer is stroked along the whole path before the next, so nearby sections merge cleanly
-    this.strokePath(c, (R + E + W * 2) * 2 + 6, "#f39a64"); // sunlit far rim
-    this.strokePath(c, (R + E + W * 2) * 2, this.noise(c, "cliff_far", [150, 52, 64], 16, 11)); // far cliff face
-    this.strokePath(c, (R + E + W * 1.3) * 2, this.noise(c, "chasm", [38, 10, 48], 8, 13)); // chasm floor
-    this.strokePath(c, (R + E + W * 0.5) * 2, this.noise(c, "cliff_near", [96, 28, 56], 14, 17)); // near face (in shade)
-    this.strokePath(c, (R + E) * 2 + 3, "#f0a070"); // mesa lip catching the light
-    this.strokePath(c, (R + E) * 2, this.noise(c, "gravel", [150, 74, 52], 22, 19, true)); // gravel rim (slow zone)
-    this.strokePath(c, R * 2, this.pattern(c, "canyon_road")); // packed sand road
-    for (const side of [1, -1]) {
-      this.trace(c, R, side);
-      c.strokeStyle = "rgba(110,44,40,0.45)";
-      c.lineWidth = 1.4;
+    const { path } = this;
+    // mesas first (they sit on the floor; road and props are drawn after)
+    const mesas: { pts: [number, number][]; h: number }[] = [];
+    for (let t = 0; t < 900 && mesas.length < 12; t++) {
+      const cx = this.minX + r() * this.w, cy = this.minY + r() * this.h;
+      const rad = 40 + r() * 90;
+      const k = 30;
+      const [p1, p2, p3] = [r() * 10, r() * 10, r() * 10];
+      const stretch = 0.6 + r() * 0.5, rot = r() * Math.PI;
+      const pts: [number, number][] = [];
+      for (let i = 0; i < k; i++) {
+        const a = (i / k) * Math.PI * 2;
+        // organic outline: a few low harmonics + jitter, then stretched and rotated
+        const rr = rad * (0.82 + 0.13 * Math.sin(a * 2 + p1) + 0.08 * Math.sin(a * 3 + p2) + 0.05 * Math.sin(a * 5 + p3) + (r() - 0.5) * 0.08);
+        const lx = Math.cos(a) * rr, ly = Math.sin(a) * rr * stretch;
+        pts.push([cx + lx * Math.cos(rot) - ly * Math.sin(rot), cy + lx * Math.sin(rot) + ly * Math.cos(rot)]);
+      }
+      const h = 18 + r() * 20;
+      // keep the whole mesa (and its face + shadow) clear of the road and of other mesas
+      const clear = pts.every(([x, y]) => this.path.closest(x, y + h, -1, 0).dist > R + E + 22 && this.path.closest(x, y, -1, 0).dist > R + E + 22);
+      if (!clear || this.path.closest(cx, cy, -1, 0).dist < rad * 0.6 + R + E) continue;
+      if (this.placed.some((o) => Math.hypot(o.x - cx, o.y - cy) < o.r + rad + 16)) continue;
+      mesas.push({ pts, h });
+      this.placed.push({ x: cx, y: cy, r: rad + 10 });
+    }
+    const poly = (pts: [number, number][], dx: number, dy: number) => {
+      c.beginPath();
+      pts.forEach(([x, y], i) => (i ? c.lineTo(x + dx, y + dy) : c.moveTo(x + dx, y + dy)));
+      c.closePath();
+    };
+    for (const m of mesas) {
+      // soft cast shadow (sun low in the top-left)
+      for (const [o, a] of [[1.6, 0.1], [1.3, 0.14], [1.0, 0.18]] as const) {
+        poly(m.pts, m.h * o, m.h * o * 1.1);
+        c.fillStyle = `rgba(50,10,45,${a})`;
+        c.fill();
+      }
+      // cliff face: stacked slices from the base (dark) up to the rim (warm)
+      for (let k = m.h; k > 0; k -= 1.5) {
+        const f = k / m.h;
+        const col = [Math.round(160 - 90 * f), Math.round(64 - 36 * f), Math.round(60 - 10 * f)];
+        poly(m.pts, 0, k);
+        c.fillStyle = `rgb(${col[0]},${col[1]},${col[2]})`;
+        c.fill();
+      }
+      // sunlit top, rim light and a few strata cracks
+      poly(m.pts, 0, 0);
+      c.fillStyle = this.pattern(c, "canyon_ground");
+      c.fill();
+      c.fillStyle = "rgba(255,190,140,0.18)";
+      c.fill();
+      c.strokeStyle = "rgba(255,205,160,0.75)";
+      c.lineWidth = 1.6;
       c.stroke();
+    }
+
+    // floor props
+    this.scatter(c, r, ["canyon_cactus", "canyon_prickly", "canyon_tumbleweed"], 46, R + E + 14, 180);
+    this.scatter(c, r, ["canyon_rocks", "canyon_boulder"], 20, R + E + 20, 160, true);
+
+    // loose-sand shoulder (the slow zone), softly blended into the desert
+    for (let w = (R + E) * 2 + 18; w > (R + E) * 2; w -= 4) this.strokePath(c, w, "rgba(214,128,86,0.22)");
+    this.strokePath(c, (R + E) * 2, this.noise(c, "loose_sand", [214, 130, 88], 12, 23, 90));
+    // packed-sand road, also blended at its edge
+    for (let w = R * 2 + 10; w > R * 2; w -= 2.5) this.strokePath(c, w, "rgba(236,170,120,0.3)");
+    this.strokePath(c, R * 2, this.noise(c, "packed_sand", [236, 170, 120], 5, 29, 14));
+    // faint tyre ruts along the racing direction
+    for (const off of [-0.32, 0.32]) {
+      this.trace(c, R * Math.abs(off), Math.sign(off));
+      c.strokeStyle = "rgba(170,90,62,0.07)";
+      c.lineWidth = 6;
+      c.stroke();
+    }
+
+    // the barrier: a line of rocks with fence runs on the straights, right where the wall is
+    const step = Math.max(1, Math.round(26 / (path.length / path.n)));
+    let k = 0;
+    for (let i = 0; i < path.n; i += step, k++) {
+      for (const side of [1, -1]) {
+        const Rc = this.curv[i];
+        const p = path.pts[i], n = path.nrm[i];
+        const off = R + E + 5;
+        const x = p.x + n.x * off * side, y = p.y + n.y * off * side;
+        if (this.path.closest(x, y, -1, 0).dist < R + E + 2) continue; // would sit on another section
+        const straight = Math.abs(Rc) > 220;
+        if (straight && k % 4 !== 0) {
+          if (k % 4 === 1) this.drawSprite(c, "canyon_fence", x, y, Math.atan2(n.y, n.x) + Math.PI / 2, 0.7);
+          continue;
+        }
+        this.drawSprite(c, r() < 0.5 ? "canyon_rocks" : "canyon_boulder", x, y, r() * Math.PI * 2, 0.55 + r() * 0.2);
+      }
     }
   }
 
   /** Seamless value-noise tile at screen pixel density, cached per name. */
-  private noise(c: CanvasRenderingContext2D, name: string, base: [number, number, number], amp: number, seed: number, pebbles = false): CanvasPattern {
+  private noise(c: CanvasRenderingContext2D, name: string, base: [number, number, number], amp: number, seed: number, pebbles = 0): CanvasPattern {
     const tile = (noiseTiles[name] ??= makeNoiseTile(96, base, amp, seed, pebbles));
     const p = c.createPattern(tile, "repeat")!;
     p.setTransform(new DOMMatrix().scale(1 / S));
@@ -515,7 +590,7 @@ export class TrackArt {
 const noiseTiles: Record<string, HTMLCanvasElement> = {};
 
 /** Seamless tile: smooth value noise + fine grain (+ optional pebbles), wraps on all edges. */
-function makeNoiseTile(size: number, base: [number, number, number], amp: number, seed: number, pebbles: boolean): HTMLCanvasElement {
+function makeNoiseTile(size: number, base: [number, number, number], amp: number, seed: number, pebbles: number): HTMLCanvasElement {
   const r = rng(seed * 7717);
   const G = 8;
   const grid = Array.from({ length: G * G }, () => r() - 0.5);
@@ -542,7 +617,7 @@ function makeNoiseTile(size: number, base: [number, number, number], amp: number
   }
   c.putImageData(img, 0, 0);
   if (pebbles) {
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < pebbles; i++) {
       const x = Math.floor(r() * size), y = Math.floor(r() * size), s = 1 + Math.floor(r() * 2);
       c.fillStyle = r() < 0.5 ? "rgba(255,200,160,0.35)" : "rgba(60,20,30,0.4)";
       c.fillRect(x, y, s, s);

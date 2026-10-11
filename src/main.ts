@@ -629,7 +629,8 @@ tap("muteBtn", () => {
   buildCards();
   renderMenu();
   requestAnimationFrame(frame);
-  await Promise.all([loadSprites(), snap.initSnap()]);
+  const fonts = ['18px "Press Start 2P"', '15px "Pixelify Sans"', '600 15px "Pixelify Sans"'].map((f) => document.fonts.load(f).catch(() => []));
+  await Promise.all([loadSprites(), snap.initSnap(), ...fonts]);
   prepareCar(CAR_SKIN);
   await loadAll();
   // open on the furthest unlocked track

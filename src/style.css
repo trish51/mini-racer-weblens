@@ -27,6 +27,7 @@
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 html, body {
+  font-family: var(--term); /* set on body too: hosts that style body must not override the game font */
   width: 100%; height: 100%; overflow: hidden;
   background: var(--night); color: var(--text);
   touch-action: none; overscroll-behavior: none;
@@ -59,6 +60,7 @@ body::after { /* CRT scanlines */
 
 /* ---------- buttons ---------- */
 .btn {
+  font-family: var(--pixel);
   position: relative; width: 100%; height: 58px; margin-top: 12px;
   border: 3px solid var(--cyan); border-radius: 0; background: #12093a; color: var(--cyan);
   font-family: var(--pixel); font-size: 15px; letter-spacing: 1px;
