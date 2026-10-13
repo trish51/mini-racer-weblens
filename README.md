@@ -14,8 +14,8 @@
   <b>Play on Snapchat:</b> <i>link coming soon</i>
 </p>
 <p align="center">
-  <!-- <img src="docs/snapcode.png" width="180" alt="Snapcode for Pocket Racer: scan in Snapchat to play" /> -->
-  <i>Snapcode coming soon. Scan it with the Snapchat camera to play.</i>
+  <img src="docs/snapcode.png" width="180" alt="Snapcode for Pocket Racer: scan in Snapchat to play" /><br />
+  <i>Scan with the Snapchat camera to play.</i>
 </p>
 
 <p align="center">
