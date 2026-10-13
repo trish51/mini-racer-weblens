@@ -1,5 +1,6 @@
 // main.ts — Pocket Racer game flow: home (track cards) -> countdown -> race -> results.
 // The car always accelerates; hold the LEFT half of the screen to steer left, RIGHT half to steer right.
+import { debugOn, BUILD } from "./config";
 import "@fontsource/press-start-2p/latin-400.css";
 import "@fontsource/pixelify-sans/latin-400.css";
 import "@fontsource/pixelify-sans/latin-600.css";
@@ -241,7 +242,7 @@ function renderMenu(): void {
   setCard(trackIdx);
   const total = championshipTotal();
   $("champLine").innerHTML = total !== null
-    ? `CHAMPIONSHIP <b>${fmt(total)}</b> · <b>${pts(progress.champBest || total)}</b>`
+    ? `<span>CHAMPIONSHIP <b>${fmt(total)}</b></span><span class="score">SCORE <b>${ptsNum(progress.champBest || total)}</b></span>`
     : `FINISH ALL 3 TRACKS · <b>${tracksDone()}/3</b>`;
   updateBoardButton("menuBoardBtn");
 }
@@ -382,16 +383,16 @@ function finishRace(): void {
   if (total !== null) {
     const improved = !progress.champBest || total < progress.champBest;
     if (champBefore === null) {
-      $("champBanner").innerHTML = `CHAMPIONSHIP COMPLETE<br>${fmt(total)} · ${pts(total)}`;
+      $("champBanner").innerHTML = `CHAMPIONSHIP COMPLETE<br>${fmt(total)} · <span class="score">SCORE ${ptsNum(total)}</span>`;
       show("champBanner", true);
     }
     if (improved) progress.champBest = total;
     if (improved || !boardSynced) {
       // show what happened, so a device test tells us exactly whether Snapchat took the score
-      setBoardStatus("Sending to leaderboard…", "");
+      if (debugOn) setBoardStatus("Sending to leaderboard…", "");
       void snap.submitChampionship(progress.champBest).then((res) => {
         boardSynced = res.ok;
-        setBoardStatus(snap.describe(res), res.ok ? "good" : "bad");
+        boardLine(res, "boardStatus");
       });
     }
   } else {
@@ -415,22 +416,38 @@ function finishRace(): void {
   show("countdown", false);
 }
 
-const pts = (ms: number) => `${snap.champPoints(ms).toLocaleString("en-US")} PTS`;
+const ptsNum = (ms: number) => snap.champPoints(ms).toLocaleString("en-US");
+const pts = (ms: number) => `${ptsNum(ms)} PTS`;
 let boardSynced = false; // has this session's championship total reached Snapchat?
 
-function setBoardStatus(text: string, cls: string, id = "boardStatus"): void {
+/** The line under the leaderboard buttons: friendly in release, full diagnostics in debug. */
+function boardLine(res: snap.SubmitResult, id: string): void {
+  if (debugOn) {
+    setBoardStatus(snap.describe(res), res.ok ? "good" : "bad", id);
+    return;
+  }
+  if (!res.ok || !progress.champBest) {
+    setBoardStatus("", "", id); // players never see error codes
+    return;
+  }
+  const best = res.best ?? snap.champPoints(progress.champBest);
+  setBoardStatus(`Leaderboard best: <span class="score">${best.toLocaleString("en-US")}</span> pts`, "", id, true);
+}
+
+function setBoardStatus(text: string, cls: string, id = "boardStatus", html = false): void {
   const el = $(id);
-  el.textContent = text;
+  if (html) el.innerHTML = text;
+  else el.textContent = text;
   el.className = "board-status " + cls;
   show(id, !!text);
 }
 
 async function openLeaderboard(): Promise<void> {
   const id = state === "results" ? "boardStatus" : "menuBoardStatus";
-  if (progress.champBest) setBoardStatus(`Sending ${pts(progress.champBest)}…`, "", id);
+  if (progress.champBest && debugOn) setBoardStatus(`Sending ${pts(progress.champBest)}…`, "", id);
   const res = await snap.showLeaderboard(progress.champBest || undefined);
   if (progress.champBest) boardSynced = boardSynced || res.ok;
-  if (progress.champBest || !res.ok) setBoardStatus(snap.describe(res), res.ok ? "good" : "bad", id);
+  if (progress.champBest || !res.ok) boardLine(res, id);
 }
 
 function pause(): void {
@@ -685,6 +702,10 @@ tap("muteBtn", () => {
 // ---------- boot ----------
 
 (async () => {
+  if (debugOn) {
+    $("buildTag").textContent = `BUILD ${BUILD} · DEBUG`;
+    show("buildTag", true);
+  }
   buildCards();
   renderMenu();
   requestAnimationFrame(frame);

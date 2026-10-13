@@ -19,8 +19,8 @@
 </p>
 
 <p align="center">
-  <img src="docs/preview.gif" width="270" alt="Gameplay: home screen, tap RACE, countdown, racing through Night GP" />
-  <br /><sub><a href="docs/preview.mp4">Watch the 5-second preview video (MP4)</a></sub>
+  <img src="docs/preview.gif" width="270" alt="Gameplay: home screen, track carousel, the first-race hint and countdown, a gold-medal lap of Night GP, then into Neon City" />
+  <br /><sub><a href="docs/preview.mp4">Watch the full 37-second gameplay video (MP4, 720×1280)</a></sub>
 </p>
 
 ## How it plays
@@ -30,7 +30,7 @@ The car **always accelerates**. You only steer: **touch and hold the left or rig
 - **3 tracks, getting harder:** Night GP → Neon City → Sunset Canyon. A bronze medal unlocks the next one.
 - **Medals:** gold, silver and bronze target times on every track, with an animated medal on the results screen.
 - **Ghost racing:** a faded car replays your best lap. A live chip under the timer shows whether you're ahead or behind.
-- **Championship:** your best times on all 3 tracks added together, submitted to the Lens's **Snapchat leaderboard**. Lowest total wins.
+- **Championship:** your best times on all 3 tracks added together. It scores **100 points for every second under 2 minutes** (0:36.20 = 8,380), and that score goes to the Lens's **Snapchat leaderboard**. Faster total, higher score.
 - **Your Bitmoji** drives the car.
 - **Saved progress:** best times and ghosts are kept with Snapchat's storage.
 
@@ -42,7 +42,7 @@ The car **always accelerates**. You only steer: **touch and hold the left or rig
 
 | Neon City | Sunset Canyon | Paused | Championship | Home, all tracks done |
 |:---:|:---:|:---:|:---:|:---:|
-| <img src="docs/screens/06-neon-city.png" width="150" alt="Racing on the Neon City elevated highway" /> | <img src="docs/screens/07-sunset-canyon.png" width="150" alt="Racing through Sunset Canyon" /> | <img src="docs/screens/08-paused.png" width="150" alt="Pause menu" /> | <img src="docs/screens/09-championship.png" width="150" alt="Championship complete, saved to the leaderboard" /> | <img src="docs/screens/10-home-championship.png" width="150" alt="Home screen showing the championship time" /> |
+| <img src="docs/screens/06-neon-city.png" width="150" alt="Racing on the Neon City elevated highway" /> | <img src="docs/screens/07-sunset-canyon.png" width="150" alt="Racing through Sunset Canyon" /> | <img src="docs/screens/08-paused.png" width="150" alt="Pause menu" /> | <img src="docs/screens/09-championship.png" width="150" alt="Championship complete, saved to the leaderboard" /> | <img src="docs/screens/10-home-championship.png" width="150" alt="Home screen showing the championship time and score" /> |
 
 ## The tracks
 
@@ -66,7 +66,10 @@ npm run dev        # visit the network URL on your phone
 npm run zip        # builds dist/ and writes pocket-racer-weblens.zip (index.html at the zip root)
 python3 scripts/build_assets.py   # re-process art/source -> public/sprites (needs numpy, scipy, pillow)
 ```
+Release vs debug: set `DEBUG` in `src/config.ts`. Release builds (`false`) show players only "Leaderboard best: N pts". Debug builds (`true`) add the build number and every leaderboard step, including Snapchat's raw replies.
+
 Dev URL flags:
+- `?debug` switches any build into debug mode.
 - `?inset=120` simulates Snapchat's top overlay.
 - `?autopilot` drives the car.
 - `?dev` exposes `window.__map(i)`, which exports a full track texture.
@@ -88,6 +91,7 @@ The car (art/source/car-f1.png) is recoloured into two liveries; pick one with `
 | `src/render.ts` | Canvas renderer: painted track textures from sprites, car sheets, menu backdrop, minimaps |
 | `src/sprites.ts` | Sprite loader + generated manifest |
 | `src/main.ts` | Game flow, input, HUD, ghosts, results, transitions |
+| `src/config.ts` | Release / debug switch and build number |
 | `src/gauge.ts` | Ring speedometer |
 | `src/snap.ts` | Web Lens API: storage, leaderboard, Bitmoji (all fail soft) |
 | `src/audio.ts` | Synthesized engine and beeps |

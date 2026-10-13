@@ -97,7 +97,10 @@ canvas#game {
 .logo span { display: block; }
 .logo .l1 { font-size: 26px; color: var(--sun); text-shadow: 3px 3px 0 var(--magenta), 6px 6px 0 var(--ink); }
 .logo .l2 { font-size: 26px; color: var(--cyan); text-shadow: 3px 3px 0 var(--magenta), 6px 6px 0 var(--ink); margin-top: 6px; }
-.champ-line { margin-top: 14px; font-size: 15px; color: var(--muted); letter-spacing: 1px; }
+.champ-line { margin-top: 14px; font-size: 15px; color: var(--muted); letter-spacing: 1px; display: flex; justify-content: space-between; gap: 12px; }
+.champ-line .score { color: var(--sun); opacity: 0.8; }
+.champ-line .score b { color: var(--sun); }
+.board-status .score, .champ-banner .score { color: var(--sun); }
 .champ-line b { color: var(--text); font-weight: 400; }
 
 .carousel { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 0; margin: 8px -6px 0; }
@@ -239,7 +242,7 @@ canvas#game {
 #menuBoardStatus { text-align: center; font-size: 12px; margin-top: 10px; }
 .board-status.good { color: var(--good); } .board-status.bad { color: var(--bad); }
 .hint b { color: var(--cyan); }
-.hint { transition: opacity 0.35s ease; }
+.hint { transition: opacity 0.35s ease; text-wrap: balance; }
 .hint.fading { opacity: 0; }
 .dots.pending { visibility: hidden; }
 
