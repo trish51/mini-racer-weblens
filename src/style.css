@@ -92,12 +92,17 @@ canvas#game {
 .icon-btn.off { color: var(--muted); border-color: #4a3f78; }
 
 /* ---------- home ---------- */
-.menu-top { display: flex; justify-content: space-between; align-items: flex-start; }
+/* Home screen safe area: while Snapchat's Lens carousel is open it overlays the top-left corner
+   and left edge (avatar, Lens icon, like/share rail) and the bottom ~15% (Lens circles).
+   So the logo sits below the top row and right of the left rail, and the buttons sit above a
+   reserved bottom strip (.menu-foot). */
+.menu-top { display: flex; justify-content: space-between; align-items: flex-start; margin-top: 5vh; padding-left: calc(13vw - 16px); }
 .logo { font-family: var(--pixel); font-weight: 400; line-height: 1.15; }
 .logo span { display: block; }
 .logo .l1 { font-size: 26px; color: var(--sun); text-shadow: 3px 3px 0 var(--magenta), 6px 6px 0 var(--ink); }
 .logo .l2 { font-size: 26px; color: var(--cyan); text-shadow: 3px 3px 0 var(--magenta), 6px 6px 0 var(--ink); margin-top: 6px; }
-.champ-line { margin-top: 14px; font-size: 15px; color: var(--muted); letter-spacing: 1px; display: flex; justify-content: space-between; gap: 12px; }
+.menu-foot { min-height: 16vh; padding-top: 14px; }
+.champ-line { font-size: 15px; color: var(--muted); letter-spacing: 1px; display: flex; justify-content: space-between; gap: 12px; }
 .champ-line .score { color: var(--sun); opacity: 0.8; }
 .champ-line .score b { color: var(--sun); }
 .board-status .score, .champ-banner .score { color: var(--sun); }

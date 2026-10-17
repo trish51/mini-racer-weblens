@@ -17,7 +17,6 @@
           <button id="muteBtn" class="icon-btn" aria-label="Sound on or off">♪</button>
         </div>
       </header>
-      <div id="champLine" class="champ-line">FINISH ALL 3 TRACKS</div>
       <div class="carousel">
         <button id="prevTrack" class="nav-arrow" aria-label="Previous track">◀</button>
         <div id="viewport" class="viewport"><div id="strip" class="strip"></div></div>
@@ -28,8 +27,13 @@
         <button id="startBtn" class="btn">RACE</button>
         <button id="menuBoardBtn" class="btn small">LEADERBOARD</button>
       </div>
-      <div id="menuBoardStatus" class="board-status hidden"></div>
-      <div id="buildTag" class="build-tag hidden"></div>
+      <!-- Bottom strip: Snapchat's Lens carousel covers it while browsing Lenses, so only
+           secondary info lives here; the logo and buttons stay in the visible area. -->
+      <div class="menu-foot">
+        <div id="champLine" class="champ-line">FINISH ALL 3 TRACKS</div>
+        <div id="menuBoardStatus" class="board-status hidden"></div>
+        <div id="buildTag" class="build-tag hidden"></div>
+      </div>
     </section>
 
     <!-- RACE HUD -->
