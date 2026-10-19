@@ -9,9 +9,8 @@
   Built as a Snapchat <b>Web Lens</b> for the Web Lens Game Challenge.
 </p>
 
-<!-- PLAY-LINK: replace the two placeholders below once the Lens is approved -->
 <p align="center">
-  <b>Play on Snapchat:</b> <i>link coming soon</i>
+  <b><a href="https://www.snapchat.com/lens/c6b9f1a2936f4a82a910b59169e178b8">▶ Play Pocket Racer on Snapchat</a></b>
 </p>
 <p align="center">
   <img src="docs/snapcode.png" width="180" alt="Snapcode for Pocket Racer: scan in Snapchat to play" /><br />
